@@ -60,10 +60,11 @@ public partial class MainWindow
             Item(forward,"连接新设备…","\uED14",()=>Navigate(View.Scan));
         };
     }
-    void Relay(Entry m,string source,string destination){
+    async void Relay(Entry m,string source,string destination){
         var target=hub.Devices().FirstOrDefault(l=>l.Peer.Key==destination);
         if(target?.Online!=true){Error("目标设备已离线，请重新连接。");return;}
         try{
+            if(m.Tree!=null){await ConfirmDirectory(hub.Connected(destination),m.Path!,m.Tree);return;}
             hub.Forward(source,m.Id,destination);
             Notify(source==destination?"已重新发送":"已转发到 "+target.Peer.Name);
         }catch(Exception e) when(e is IOException or InvalidOperationException or UnauthorizedAccessException){Error(e.Message);}
@@ -209,7 +210,7 @@ public partial class MainWindow
             if(picture)CopyPicture(m);else CopyFile(m);
         };
         var status=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=align,Margin=new Thickness(0,4,0,0)};
-        var state=Label(m.Outgoing?"已发送":"已接收",12,"Quiet");
+        var state=Label(m.Outgoing?hub.Delivery(m.Id)??"已发送":"已接收",12,"Quiet");
         var folder=new Button{FontSize=12,Content="打开位置",Foreground=B("Blue"),Padding=new Thickness(5,2,5,2),Margin=new Thickness(5,0,0,0),ToolTip=path};
         folder.Click+=(_,_)=>Locate(path);
         status.Children.Add(state);status.Children.Add(folder);

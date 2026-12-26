@@ -37,10 +37,43 @@ class Xhr{
  this.status=r.status;this.onload()
  }
 }
-const context={document,location:url,history:{replaceState(){}},window:{localStorage:store,sessionStorage:store},crypto,XMLHttpRequest:Xhr,
+const context={document,location:url,navigator:{userAgent:process.argv[3]?'Windows':'Android'},history:{replaceState(){}},window:{localStorage:store,sessionStorage:store},crypto,XMLHttpRequest:Xhr,
  setInterval:f=>{update=f},setTimeout,confirm:()=>true,AbortSignal,fetch:(path,options)=>fetch(new URL(path,url),options)}
 vm.runInNewContext(html.split('<script>')[1].split('</script>')[0],context)
 const log=get('log')
+if(process.argv[3]){
+ assert.equal(url.hash,'')
+ assert.equal(get('pin').hidden,false)
+ get('pin').value='123'
+ await get('confirm').onclick()
+ assert.match(get('tip').textContent,/六位数字/)
+ get('pin').value=process.argv[3]
+ get('name').value='电脑浏览器'
+ await get('confirm').onclick()
+ for(let n=0;n<30&&!log.children.length;n++){await sleep(100);await update()}
+ assert.ok(log.children.length)
+ const sample=new File(['web data'],'网页样例.txt')
+ Object.defineProperty(sample,'webkitRelativePath',{value:'网页目录/子目录/网页样例.txt'})
+ await get('directory').onchange({target:{files:[sample]}})
+ assert.match(get('notice').textContent,/已发送 网页目录/)
+ const list=await (await context.fetch('/messages',{headers:{'X-Huchuan':'1','X-Session':storage.get('session')}})).json()
+ const folder=list.messages.find(m=>m.folder===1&&!m.mine)
+ assert.ok(folder)
+ const action=async path=>await (await context.fetch('/'+path,{method:'POST',headers:{'X-Huchuan':'1','X-Session':storage.get('session')}})).json()
+ const {nodes}=await action('tree?id='+folder.id)
+ const find=nodes.findIndex(x=>x.name==='目录/清单.txt')
+ assert.ok(find>=0)
+ const file=await action('ticket?id='+folder.id+'&index='+find)
+ assert.equal(await (await context.fetch('/file/'+file.ticket)).text(),'逐项下载')
+ const archive=await action('ticket?id='+folder.id)
+ const zip=await context.fetch('/file/'+archive.ticket)
+ assert.equal(zip.headers.get('content-type'),'application/zip')
+ assert.equal(Buffer.from(await zip.arrayBuffer()).subarray(0,2).toString(),'PK')
+ get('text').value='来自电脑浏览器'
+ await get('compose').onsubmit({preventDefault(){}})
+ await get('leave').onclick()
+ process.exit(0)
+}
 get('name').value='网页验证手机'
 await get('confirm').onclick()
 for(let n=0;n<50&&log.children.length<2;n++){await sleep(100);await update()}
@@ -53,9 +86,17 @@ await get('compose').onsubmit({preventDefault(){}})
 const input=get('select')
 input.files=[new File(['从手机上传'],'手机上传.txt')]
 await input.onchange({target:input})
+assert.equal(get('basket').children.length,1)
+assert.equal(log.children.length,3)
+get('basket').children[0].children.at(-1).click()
+assert.equal(get('basket').children.length,0)
+await input.onchange({target:input})
+await get('compose').onsubmit({preventDefault(){}})
 assert.equal(log.children.length,4)
 input.files=[new File([new Uint8Array(4*1024*1024+57).fill(119)],'中断续传.bin')]
 await input.onchange({target:input})
+assert.equal(offsets.length,0)
+await get('compose').onsubmit({preventDefault(){}})
 assert.deepEqual(offsets,[0,4194304,4194304])
 assert.equal(log.children.length,5)
 const picture=log.children[1].children[1].children[0].children.at(-1).children[0]
@@ -68,6 +109,8 @@ get('closeViewer').click()
 assert.equal(get('viewer').hidden,true)
 await get('leave').onclick()
 assert.equal(get('state').textContent,'未连接')
+assert.equal(get('pin').hidden,false)
+get('pin').value='123 456'
 context.fetch=(path,options)=>fetch(new URL(path,url),{...options,headers:{...options.headers,'X-Forwarded-For':'test'}})
 await get('confirm').onclick()
 assert.match(get('tip').textContent,/电脑已收到请求/)

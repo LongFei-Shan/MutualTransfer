@@ -67,8 +67,12 @@
     <Button DockPanel.Dock="Top" Name="Scan" Height="42" Margin="4,0" Foreground="{DynamicResource Blue}" Background="{DynamicResource Paper}" BorderThickness="1" Click="ShowQR">
      <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xED14;"/><TextBlock Text="扫码连接"/></StackPanel>
     </Button>
-    <TextBlock DockPanel.Dock="Top" Text="我的设备" Style="{StaticResource Minor}" Margin="11,23,0,8"/>
+    <Button DockPanel.Dock="Top" Name="Computers" Height="42" Margin="4,6,4,0" Foreground="{DynamicResource Blue}" Background="{DynamicResource Paper}" BorderThickness="1" Click="ShowComputers">
+     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE7F4;"/><TextBlock Text="电脑互传"/></StackPanel>
+    </Button>
+    <TextBlock DockPanel.Dock="Top" Text="我的设备" Style="{StaticResource Minor}" Margin="11,20,0,8"/>
     <StackPanel DockPanel.Dock="Bottom">
+     <Button Click="ShowTasks" HorizontalContentAlignment="Left" Foreground="{DynamicResource Quiet}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE896;"/><TextBlock Name="TaskCaption" Text="传输任务"/></StackPanel></Button>
      <Button Click="Bluetooth" HorizontalContentAlignment="Left" Foreground="{DynamicResource Quiet}" Margin="0,0,0,7"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE702;"/><TextBlock Text="蓝牙互传"/></StackPanel></Button>
      <Border Style="{StaticResource Rule}" Padding="8,14">
       <DockPanel>
@@ -116,7 +120,7 @@
     </DockPanel>
    </Border>
    <Border Name="Packaging" DockPanel.Dock="Bottom" Visibility="Collapsed" Background="{DynamicResource Side}" Padding="13,6">
-    <DockPanel><Button DockPanel.Dock="Right" Content="取消打包" Click="CancelPackage"/><TextBlock Name="PackageText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/></DockPanel>
+    <DockPanel><Button DockPanel.Dock="Right" Content="取消统计" Click="CancelPackage"/><TextBlock Name="PackageText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/></DockPanel>
    </Border>
    <StackPanel DockPanel.Dock="Bottom" Name="Transfers"/>
    <Grid>
@@ -126,7 +130,7 @@
       <TextBlock Name="ScanSubtitle" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Quiet}" Margin="0,8,0,19"/>
       <Border Background="White" CornerRadius="14" BorderThickness="1" BorderBrush="{DynamicResource Line}" Padding="5" HorizontalAlignment="Center">
        <Grid Width="228" Height="228">
-        <Image Name="QR" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+        <Image Name="QR" HorizontalAlignment="Center" VerticalAlignment="Center" SnapsToDevicePixels="True" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
         <TextBlock Name="NoNetwork" Foreground="#506380" FontSize="14" TextAlignment="Center" VerticalAlignment="Center" Margin="12" TextWrapping="Wrap"/>
        </Grid>
       </Border>
@@ -156,6 +160,63 @@
       </Border>
      </StackPanel>
     </ScrollViewer>
+    <ScrollViewer Name="ComputerView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+     <StackPanel Margin="26,22" MaxWidth="570">
+      <Border Background="{DynamicResource Side}" CornerRadius="14" Padding="20,16">
+       <StackPanel>
+        <DockPanel>
+         <Button DockPanel.Dock="Right" Name="RenewPin" Click="ChangePin" Foreground="{DynamicResource Blue}" Padding="5,4" Content="换一个码"/>
+         <TextBlock Name="PinCountdown" DockPanel.Dock="Right" Style="{StaticResource Minor}" Margin="0,0,10,0"/>
+         <TextBlock Name="LocalComputer" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+        </DockPanel>
+        <DockPanel Margin="0,4,0,10">
+         <Button Name="CopyAddress" DockPanel.Dock="Right" Click="CopyBrowserAddress" Foreground="{DynamicResource Blue}" Content="复制地址" Padding="4,4"/>
+         <TextBlock Name="MyCode" FontSize="32" FontWeight="SemiBold" Foreground="{DynamicResource Blue}" FontFamily="Consolas" Margin="0,0,16,0"/>
+         <TextBlock Name="BrowserAddress" VerticalAlignment="Center" TextWrapping="Wrap" FontFamily="Consolas" FontSize="15"/>
+        </DockPanel>
+        <TextBlock Text="免安装连接 · 在另一台设备的浏览器输入上方地址，再输入连接码。" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Quiet}"/>
+        <TextBlock Name="PcWarning" Visibility="Collapsed" TextWrapping="Wrap" FontSize="13" Margin="0,8,0,0" Foreground="#DB7956"/>
+       </StackPanel>
+      </Border>
+      <TextBlock Text="连接另一台电脑" FontSize="16" FontWeight="SemiBold" Margin="0,22,0,10"/>
+      <Grid Name="JoinFields">
+       <Grid.ColumnDefinitions><ColumnDefinition Width="126"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+       <StackPanel>
+        <TextBlock Text="对方的六位连接码" Style="{StaticResource Minor}" Margin="0,0,0,6"/>
+        <Border CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource Line}" Padding="4,0">
+         <TextBox Name="OtherCode" MaxLength="7" Height="40" FontSize="18" FontFamily="Consolas" VerticalContentAlignment="Center" KeyDown="JoinKey"/>
+        </Border>
+       </StackPanel>
+       <StackPanel Grid.Column="1" Margin="10,0">
+        <TextBlock Text="对方地址（可选）" Style="{StaticResource Minor}" Margin="0,0,0,6"/>
+        <Border CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource Line}" Padding="4,0">
+         <Grid>
+          <TextBox Name="OtherAddress" Height="40" MaxLength="48" VerticalContentAlignment="Center" KeyDown="JoinKey" TextChanged="AddressChanged"/>
+          <TextBlock Name="AddressHint" Style="{StaticResource Minor}" IsHitTestVisible="False" Margin="6,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="未发现时填 IP:端口"/>
+         </Grid>
+        </Border>
+       </StackPanel>
+       <Button Grid.Column="2" Content="连接" Style="{StaticResource Primary}" Height="42" VerticalAlignment="Bottom" Click="ConnectByCode"/>
+      </Grid>
+      <Border Name="PairingOut" Background="{DynamicResource Tint}" CornerRadius="9" Padding="14,9" Margin="0,9,0,0" Visibility="Collapsed">
+       <DockPanel>
+        <Button Content="取消" DockPanel.Dock="Right" Click="CancelJoin"/>
+        <TextBlock Name="PairingText" TextWrapping="Wrap" FontWeight="SemiBold" VerticalAlignment="Center"/>
+       </DockPanel>
+      </Border>
+      <DockPanel Margin="0,23,0,10">
+       <CheckBox Name="Discover" DockPanel.Dock="Right" Click="ToggleDiscovery" Content="开启附近发现" Foreground="{DynamicResource Quiet}" VerticalContentAlignment="Center" VerticalAlignment="Center"/>
+       <TextBlock Name="NearbyHeading" Text="附近的电脑" FontSize="16" FontWeight="SemiBold"/>
+      </DockPanel>
+      <Border BorderThickness="1" BorderBrush="{DynamicResource Line}" CornerRadius="12" Padding="6">
+       <StackPanel>
+        <TextBlock Name="NearbyHint" Margin="16,14" Foreground="{DynamicResource Quiet}" TextWrapping="Wrap" LineHeight="22" FontSize="13"/>
+        <StackPanel Name="NearbyList"/>
+       </StackPanel>
+      </Border>
+      <TextBlock Margin="0,14,0,0" TextWrapping="Wrap" FontSize="12" LineHeight="20" Foreground="{DynamicResource Quiet}" Text="开启后，同一子网的设备可看到本机显示名。连接时请核对两端配对码。传输未加密，仅在可信网络使用。"/>
+     </StackPanel>
+    </ScrollViewer>
     <DockPanel Name="Chat" Visibility="Collapsed">
      <Border DockPanel.Dock="Bottom" Style="{StaticResource Rule}" Name="SelectionBar" Visibility="Collapsed" Padding="10,12">
       <WrapPanel>
@@ -177,20 +238,24 @@
          <Button FontSize="13" Click="ChooseDirectory"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8B7;"/><TextBlock Text="发文件夹"/></StackPanel></Button>
         </StackPanel>
        </DockPanel>
+       <ScrollViewer Name="AttachmentTray" Visibility="Collapsed" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto" Margin="5,4,4,0" MaxHeight="102">
+        <StackPanel Name="AttachmentItems" Orientation="Horizontal"/>
+       </ScrollViewer>
        <Grid Margin="4,2,0,3">
         <TextBox Name="Draft" MaxLength="16000" AcceptsReturn="True" TextWrapping="Wrap" Height="65" VerticalScrollBarVisibility="Auto" PreviewKeyDown="KeyDownDraft" TextChanged="DraftChanged" AllowDrop="False"/>
         <TextBlock Name="Placeholder" Text="输入文字，或将文件拖到这里…" Margin="9,8" Foreground="{DynamicResource Quiet}" IsHitTestVisible="False"/>
        </Grid>
-       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-        <TextBlock Text="Enter 发送，Shift + Enter 换行" VerticalAlignment="Center" Margin="0,0,15,0" Style="{StaticResource Minor}"/>
-        <Button Click="Send" Content="发送" Style="{StaticResource Primary}" MinWidth="90"/>
-       </StackPanel>
+       <DockPanel>
+        <Button DockPanel.Dock="Right" Name="Submit" Click="Send" Content="发送" Style="{StaticResource Primary}" MinWidth="90"/>
+        <Button DockPanel.Dock="Right" Name="ClearFiles" Click="ClearAttachments" Content="清空附件" Margin="0,0,8,0" Foreground="{DynamicResource Blue}" FontSize="12" Visibility="Collapsed"/>
+        <TextBlock Name="DraftHint" Text="Enter 发送，Shift + Enter 换行" TextTrimming="CharacterEllipsis" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,15,0" Style="{StaticResource Minor}"/>
+       </DockPanel>
       </StackPanel>
      </Border>
      <Border Name="Offline" DockPanel.Dock="Bottom" Padding="12,18" Style="{StaticResource Rule}">
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-       <TextBlock Text="设备离线，连接后可继续收发" Style="{StaticResource Minor}" VerticalAlignment="Center" Margin="0,0,18,0"/>
-       <Button Click="ShowQR" Content="扫码重连" Style="{StaticResource Primary}"/>
+       <TextBlock Name="OfflineText" Text="设备离线，连接后可继续收发" Style="{StaticResource Minor}" VerticalAlignment="Center" Margin="0,0,18,0"/>
+       <Button Click="ReconnectPeer" Name="PeerReconnect" Content="扫码重连" Style="{StaticResource Primary}"/>
       </StackPanel>
      </Border>
      <StackPanel Name="SearchBar" DockPanel.Dock="Top" Margin="20,12,20,0">
@@ -227,9 +292,25 @@
        <Button Click="ChooseFolder" Background="{DynamicResource Side}" Content="更改目录" Margin="0,0,8,0"/>
        <Button Click="OpenFolder" Foreground="{DynamicResource Blue}" Content="打开目录"/>
       </StackPanel>
+      <TextBlock Text="接收文件夹前确认" FontWeight="Bold" Margin="0,24,0,8" FontSize="16"/>
+      <ComboBox Name="FolderThreshold" HorizontalAlignment="Left" Width="240" Padding="9,6" SelectionChanged="ThresholdChanged">
+       <ComboBoxItem Tag="0">每次都确认</ComboBoxItem>
+       <ComboBoxItem Tag="100">达到 100 MB 时确认</ComboBoxItem>
+       <ComboBoxItem Tag="1024">达到 1 GB 时确认（默认）</ComboBoxItem>
+       <ComboBoxItem Tag="5120">达到 5 GB 时确认</ComboBoxItem>
+       <ComboBoxItem Tag="-1">自动接收</ComboBoxItem>
+      </ComboBox>
+      <TextBlock Text="来自已连接设备的文件夹小于设定大小时自动接收。同名目录会自动编号。" Foreground="{DynamicResource Quiet}" TextWrapping="Wrap" Margin="0,7,0,0" FontSize="12"/>
       <TextBlock Text="资源管理器右键菜单" FontWeight="Bold" Margin="0,25,0,8" FontSize="16"/>
       <TextBlock Text="文件或文件夹右键 → 通过互传发送。Windows 11 可在“显示更多选项”中找到。移动或删除本程序前请先移除菜单。" Foreground="{DynamicResource Quiet}" TextWrapping="Wrap" LineHeight="23"/>
       <Button Name="ExplorerButton" Click="ToggleExplorer" HorizontalAlignment="Left" Background="{DynamicResource Side}" Margin="0,8,0,0"/>
+      <TextBlock Text="电脑互传" FontWeight="Bold" Margin="0,25,0,10" FontSize="16"/>
+      <DockPanel>
+       <Button DockPanel.Dock="Right" Click="SaveComputerName" Content="保存名称" Foreground="{DynamicResource Blue}"/>
+       <TextBox Name="AliasField" MaxLength="32" Background="{DynamicResource Side}" VerticalContentAlignment="Center"/>
+      </DockPanel>
+      <CheckBox Name="DiscoveryOption" Margin="0,10,0,4" Content="发现附近电脑，并允许同一子网的电脑发现我" Foreground="{DynamicResource Ink}" Click="ToggleDiscovery"/>
+      <TextBlock Text="默认使用自动生成的显示名。关闭发现后仍可通过 IP 和连接码连接。" FontSize="12" Foreground="{DynamicResource Quiet}" TextWrapping="Wrap"/>
       <TextBlock Text="局域网连接" FontWeight="Bold" Margin="0,25,0,10" FontSize="16"/>
       <CheckBox Name="StrictLan" Foreground="{DynamicResource Ink}" FontSize="14" VerticalContentAlignment="Center" Content="严格局域网模式（推荐）" Click="ToggleStrict"/>
       <TextBlock Name="NetworkExplanation" TextWrapping="Wrap" Margin="0,8,0,10" Foreground="{DynamicResource Quiet}" LineHeight="22"/>

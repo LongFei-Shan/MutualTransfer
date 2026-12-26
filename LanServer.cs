@@ -54,6 +54,9 @@ public sealed class LanServer(Hub hub):IAsyncDisposable
             k.Limits.RequestHeadersTimeout=TimeSpan.FromSeconds(12);
         });
         app=builder.Build();
+        app.UseWebSockets(new WebSocketOptions{
+            KeepAliveInterval=TimeSpan.FromSeconds(6),KeepAliveTimeout=TimeSpan.FromSeconds(10)
+        });
         app.Run(async context=>{
             try{
                 var r=context.Request;
@@ -77,13 +80,13 @@ public sealed class LanServer(Hub hub):IAsyncDisposable
                             <title>互传 · 无法连接</title>
                             <body style="margin:12vh auto;padding:0 24px;max-width:28em;font:16px/1.75 sans-serif">
                             <h2>未通过局域网校验</h2>
-                            <p>手机请求已到达电脑。请确认两台设备在同一子网，使用系统浏览器直接打开最新的扫码链接。</p>
+                            <p>请求已到达电脑。请确认两台设备在同一子网，使用系统浏览器直接打开最新的连接地址。</p>
                             <p>如使用了代理或 VPN，请检查它是否转发了局域网请求。</p></body></html>
                             """);
                     }
                     return;
                 }
-                await Handle(context);
+                await Handle(context,network);
                 if(external)visit=PageVisit.Served;
             }
             catch(Exception e){
@@ -97,9 +100,10 @@ public sealed class LanServer(Hub hub):IAsyncDisposable
         await app.StartAsync();
         Url=app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single().TrimEnd('/');
     }
-    record Pair(string Invite,string Device,string Name);
+    record Pair(string Invite,string Device,string Name,bool Desktop=false,string? Nearby=null,bool BrowserPc=false,bool Folders=false,bool Fast=false);
     record Message(string Text);
-    async Task Handle(HttpContext ctx){
+    record FolderRequest(string Id,string Name,FolderMap Tree);
+    async Task Handle(HttpContext ctx,Network network){
         var req=ctx.Request;
         var res=ctx.Response;
         string route=req.Method+" "+req.Path;
@@ -111,6 +115,29 @@ public sealed class LanServer(Hub hub):IAsyncDisposable
             var (session,file,preview)=item.Value;
             if(!await streams.WaitAsync(0)){res.StatusCode=429;return;}
             try{
+                if(file.Tree!=null){
+                    res.ContentType="application/zip";
+                    res.Headers.ContentDisposition="attachment; filename*=UTF-8''"+Uri.EscapeDataString(file.Text+".zip");
+                    if(!head){
+                        using var zipStop=CancellationTokenSource.CreateLinkedTokenSource(session.Stop.Token,ctx.RequestAborted);
+                        // ZIP metadata may be written synchronously. Keep those writes off
+                        // the HTTP response and bound the producer to a small pipe.
+                        var pipe=new System.IO.Pipelines.Pipe();
+                        var produce=Task.Run(async()=>{
+                            try{
+                                await hub.WriteArchive(file,pipe.Writer.AsStream(true),zipStop.Token);
+                                await pipe.Writer.CompleteAsync();
+                            }catch(Exception ex){await pipe.Writer.CompleteAsync(ex);}
+                        });
+                        try{await pipe.Reader.CopyToAsync(res.Body,zipStop.Token);}
+                        finally{
+                            zipStop.Cancel();
+                            await pipe.Reader.CompleteAsync();
+                            await produce;
+                        }
+                    }
+                    return;
+                }
                 await using var input=new FileStream(file.Path!,FileMode.Open,FileAccess.Read,FileShare.Read,131072,true);
                 if(input.Length!=file.Size||File.GetLastWriteTimeUtc(file.Path!).Ticks!=file.Modified){
                     res.StatusCode=409;await res.WriteAsync("文件已变动，请从电脑重新发送。");return;
@@ -147,19 +174,38 @@ public sealed class LanServer(Hub hub):IAsyncDisposable
         }
         if(req.Headers["X-Huchuan"]!="1"){res.StatusCode=403;return;}
         var auth=req.Headers["X-Session"].ToString();
+        var remote=ctx.Connection.RemoteIpAddress!;
         if(route=="POST /pair"){
             var p=await req.ReadFromJsonAsync<Pair>();
             if(p?.Invite==null||p.Device==null||p.Name==null){res.StatusCode=400;return;}
-            var pending=hub.Ask(p.Invite,p.Device,p.Name,ctx.Connection.RemoteIpAddress!.ToString());
+            var pending=hub.Ask(p.Invite,p.Device,p.Name,remote.ToString(),p.Desktop,p.Nearby,p.BrowserPc,p.Folders,p.Fast);
             if(pending==null){res.StatusCode=409;return;}
-            await res.WriteAsJsonAsync(new{id=pending.Id,code=pending.Code,pc=Environment.MachineName});return;
+            await res.WriteAsJsonAsync(new{id=pending.Id,code=pending.Code,pc=hub.ComputerName,folders=true,fast=pending.Fast});return;
+        }
+        if(route=="POST /cancel-pair"){
+            hub.CancelPair(auth,remote.ToString());res.StatusCode=204;return;
         }
         if(route=="GET /check"){
-            var (waiting,token)=hub.Check(auth);
-            await res.WriteAsJsonAsync(new{waiting,token});return;
+            var (waiting,token)=hub.Check(auth,remote.ToString());
+            var device=token!=null&&hub.Authenticate(token)?.Desktop!=null?hub.DesktopId:null;
+            await res.WriteAsJsonAsync(new{waiting,token,device});return;
         }
         var s=hub.Authenticate(auth);
         if(s==null){res.StatusCode=401;return;}
+        if(s.Desktop!=null){
+            if(s.Desktop.Address!=remote.ToString()){res.StatusCode=403;return;}
+            if(route=="POST /leave"){hub.EndSession(s);res.StatusCode=204;return;}
+            if(route!="GET /desktop"||!ctx.WebSockets.IsWebSocketRequest||req.Headers.ContainsKey("Origin")){
+                res.StatusCode=403;return;
+            }
+            if(!hub.Attach(s,remote.ToString())){res.StatusCode=409;return;}
+            try{
+                using var socket=await ctx.WebSockets.AcceptWebSocketAsync();
+                using var transport=CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted,app!.Lifetime.ApplicationStopping);
+                await new DesktopWire(hub,s,socket,()=>network.Direct(remote)).Run(transport.Token);
+            }catch{hub.EndSession(s);throw;}
+            return;
+        }
         switch(route){
             case "GET /messages":
                 int.TryParse(req.Query["offset"],out var offset);
@@ -192,8 +238,51 @@ public sealed class LanServer(Hub hub):IAsyncDisposable
                     await res.WriteAsJsonAsync(new{done});
                 }finally{streams.Release();}
                 break;
+            case "POST /tree":
+                var tree=hub.WebFolder(s,req.Query["id"].ToString());
+                if(tree==null){res.StatusCode=404;return;}
+                await res.WriteAsJsonAsync(tree);break;
+            case "POST /folder":
+                if(!await streams.WaitAsync(0)){res.StatusCode=429;return;}
+                try{
+                    ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>()!.MaxRequestBodySize=FolderMap.MaxBytes;
+                    var offer=await req.ReadFromJsonAsync<FolderRequest>();
+                    if(offer?.Tree==null||offer.Name==null||offer.Id==null){res.StatusCode=400;return;}
+                    var job=await hub.OfferFolder(s,offer.Id,offer.Name,offer.Tree,ctx.RequestAborted);
+                    await res.WriteAsJsonAsync(new{id=job.WireId});
+                }catch(UnauthorizedAccessException){res.StatusCode=403;}
+                catch(InvalidDataException){res.StatusCode=400;}
+                finally{streams.Release();}
+                break;
+            case "POST /leaf":
+            case "POST /leaf-offset":
+            case "POST /folder-end":
+                var upload=hub.Inbound(s,req.Query["id"].ToString());
+                if(upload==null||!upload.Active){res.StatusCode=404;return;}
+                if(route=="POST /folder-end"){
+                    upload.Cancelled|=req.Query["cancel"]=="1";
+                    await res.WriteAsJsonAsync(new{complete=hub.EndFolder(upload)});break;
+                }
+                if(!int.TryParse(req.Query["index"],out var index)||!long.TryParse(req.Query["at"],out var position)){
+                    res.StatusCode=400;return;
+                }
+                if(!await streams.WaitAsync(0)){res.StatusCode=429;return;}
+                try{
+                    ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>()!.MaxRequestBodySize=Hub.Block;
+                    bool block=route=="POST /leaf";
+                    long done=await hub.WriteLeaf(s,upload,index,position,block?req.Body:null,block?req.ContentLength??-1:0,ctx.RequestAborted);
+                    if(block&&done<0){res.StatusCode=409;return;}
+                    await res.WriteAsJsonAsync(new{done});
+                }catch(InvalidDataException){res.StatusCode=400;}
+                finally{streams.Release();}
+                break;
             case "POST /ticket":
-                var ticket=hub.Ticket(s,req.Query["id"].ToString(),req.Query["preview"]=="1");
+                int? leaf=null;
+                if(req.Query.ContainsKey("index")){
+                    if(!int.TryParse(req.Query["index"],out int k)){res.StatusCode=400;return;}
+                    leaf=k;
+                }
+                var ticket=hub.Ticket(s,req.Query["id"].ToString(),req.Query["preview"]=="1",leaf);
                 if(ticket==null){res.StatusCode=404;return;}
                 await res.WriteAsJsonAsync(new{ticket});break;
             case "POST /leave":

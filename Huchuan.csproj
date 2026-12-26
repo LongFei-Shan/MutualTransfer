@@ -17,7 +17,7 @@
     <Product>互传</Product>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Copyright>Copyright (c) 2026 Huchuan contributors</Copyright>
-    <Version>0.6.1</Version>
+    <Version>0.9.0</Version>
     <PathMap>$(MSBuildProjectDirectory)=/_/Huchuan</PathMap>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <DefaultItemExcludes>$(DefaultItemExcludes);**/Huchuan.Data/**;dist/**</DefaultItemExcludes>

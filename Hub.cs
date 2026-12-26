@@ -15,11 +15,13 @@ namespace Huchuan;
 
 public record Entry(string Id, DateTime Time, bool Outgoing, string Text,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]string? Path=null,
-    long Size=0,long Modified=0,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]string? UploadId=null)
+    long Size=0,long Modified=0,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]string? UploadId=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]FolderMap? Tree=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]string? FolderResult=null)
 {
     [JsonIgnore] public bool File => Path!=null;
-    [JsonIgnore] public string Summary => IsPicture?"[图片] "+Text:File ? "[文件] "+Text : Text;
-    [JsonIgnore] public string Extension=>System.IO.Path.GetExtension(Path??"").TrimStart('.').ToLowerInvariant();
+    [JsonIgnore] public string Summary => Tree!=null?"[文件夹] "+Text:IsPicture?"[图片] "+Text:File ? "[文件] "+Text : Text;
+    [JsonIgnore] public string Extension=>Tree!=null?"":System.IO.Path.GetExtension(Path??"").TrimStart('.').ToLowerInvariant();
     [JsonIgnore] public bool IsPicture=>File && Extension is "jpg" or "jpeg" or "jfif" or "png" or "gif" or "bmp" or "webp" or "heif" or "heic" or "tif" or "tiff" or "avif" or "ico";
     // Only send ordinary data files to their associated viewer. Never execute a message.
     [JsonIgnore] public bool CanOpen=>File && (IsPicture || Extension is
@@ -34,19 +36,21 @@ public record Entry(string Id, DateTime Time, bool Outgoing, string Text,
         "mp4" or "m4v"=>"video/mp4","mov"=>"video/quicktime","webm"=>"video/webm","3gp"=>"video/3gpp","mkv"=>"video/x-matroska",_=>null
     };
 }
-public record Peer(string Key,string Name);
-public record Listing(Peer Peer,bool Online,Entry? Last);
-public record Request(string Id,string Key,string Name,string Address,string Code,DateTime Expires);
-public record Config(string Folder,bool Dark=false,bool StrictLan=true);
+public record Peer(string Key,string Name,bool Desktop=false,bool BrowserPc=false);
+public record Listing(Peer Peer,bool Online,Entry? Last,bool Connecting=false);
+public record Request(string Id,string Key,string Name,string Address,string Code,DateTime Expires,bool Desktop=false,bool BrowserPc=false,bool Folders=false,bool Fast=false);
+public record Config(string Folder,bool Dark=false,bool StrictLan=true,bool Discovery=true,string ComputerName="",string? DesktopId=null,int ConfirmFolderMB=1024);
 public class Session(string key,int start)
 {
     public readonly string Key=key;
     public int Start=start,Revision;
     public DateTime Seen=DateTime.UtcNow;
     public CancellationTokenSource Stop=new();
+    internal DesktopState? Desktop;
 }
 public class Transfer(string key,string name,bool outgoing,long length)
 {
+    public readonly TransferRates Rates=new();
     public readonly string Key=key, Name=name;
     public readonly long Length=length;
     public readonly bool Outgoing=outgoing;
@@ -112,19 +116,23 @@ public sealed partial class Hub
     public void Rename(string key,string name){
         name=Clean(name);
         if(name.Length is <1 or >32)return;
-        lock(gate){SavePeer(new Peer(key,name));Changed?.Invoke();}
+        lock(gate){SavePeer(peers[key] with{Name=name});Changed?.Invoke();}
     }
     public void RefreshInvite(){
-        lock(gate){Invite=RandomKey();Pending=null;Changed?.Invoke();}
+        lock(gate){Invite=RandomKey();Pending=null;RotateCode();}
     }
-    public Request? Ask(string invite,string device,string name,string address){
+    public Request? Ask(string invite,string device,string name,string address,bool desktop=false,string? nearby=null,bool browserPc=false,bool folders=false,bool fast=false){
         lock(gate){
-            if(invite!=Invite||Pending!=null||!Regex.IsMatch(device,@"\A[a-f0-9]{48}\z"))return null;
-            string key=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(device)));
+            if(Pending!=null||!ValidId(device))return null;
+            bool discovered=desktop&&Options.Discovery&&nearby==Beacon&&invite.Length==0;
+            if(!discovered&&invite!=Invite&&!AcceptCode(invite,address))return null;
+            if(desktop&&device==DesktopId)return null;
+            string key=PeerKey(device,desktop);
+            if(desktop&&Online(key))return null;
             string label=Clean(name);
-            if(label.Length is <1 or >32)label="安卓手机";
+            if(label.Length is <1 or >32)label=desktop?"附近电脑":"浏览器";
             Pending=new Request(RandomKey(),key,peers.GetValueOrDefault(key)?.Name??label,
-                address,RandomNumberGenerator.GetInt32(100000,1000000).ToString(),DateTime.UtcNow.AddMinutes(1));
+                address,RandomNumberGenerator.GetInt32(100000,1000000).ToString(),DateTime.UtcNow.AddMinutes(1),desktop,!desktop&&browserPc,folders,fast);
             Changed?.Invoke();
             return Pending;
         }
@@ -133,17 +141,20 @@ public sealed partial class Hub
         lock(gate){
             if(Pending is not Request req||id!=req.Id)return null;
             if(!accept||req.Expires<=DateTime.UtcNow){RefreshInvite();return null;}
-            SavePeer(new(req.Key,req.Name));
+            if(req.Desktop)RememberId();
+            SavePeer(new(req.Key,req.Name,req.Desktop,req.BrowserPc));
             Disconnect(req.Key);
             var token=RandomKey();
-            sessions[token]=new(req.Key,history[req.Key].Count);
+            sessions[token]=new(req.Key,history[req.Key].Count){Desktop=req.Desktop?new(req.Address,req.Folders,req.Fast):null};
             approved[id]=token;
             RefreshInvite();
             return req.Key;
         }
     }
-    public (bool waiting,string? token) Check(string id){
+    public (bool waiting,string? token) Check(string id,string? address=null){
         lock(gate){
+            if(approved.TryGetValue(id,out var grant)&&sessions.GetValueOrDefault(grant)?.Desktop is {} state&&state.Address!=address)
+                return(false,null);
             if(approved.Remove(id,out var token)&&sessions.ContainsKey(token))return(false,token);
             return(Pending?.Id==id,null);
         }
@@ -155,13 +166,24 @@ public sealed partial class Hub
             return s;
         }
     }
-    bool Online(string key)=>sessions.Values.Any(s=>s.Key==key&&
-        ((DateTime.UtcNow-s.Seen).TotalSeconds<15||Transfers.Values.Any(t=>t.Key==key)));
+    bool Online(string key)=>sessions.Values.Any(s=>s.Key==key&&(s.Desktop?.Connected??
+        ((DateTime.UtcNow-s.Seen).TotalSeconds<15||Transfers.Values.Any(t=>t.Key==key))));
     public void Disconnect(string? key=null){
         lock(gate){
             foreach(var kv in sessions.Where(kv=>key==null||kv.Value.Key==key).ToArray()){
                 sessions.Remove(kv.Key);
+                if(kv.Value.Desktop is {} desktop){
+                    DeliveryRevision++;
+                    foreach(string id in desktop.Pending){
+                        delivery[id]="未确认送达";
+                        if(Folders.TryGetValue(id,out var task))task.Stop("连接中断");
+                        else DraftResult?.Invoke(id,false);
+                    }
+                    desktop.Pending.Clear();
+                    desktop.Queue.Writer.TryComplete();
+                }
                 kv.Value.Stop.Cancel();
+                foreach(var task in Folders.Values.Where(t=>t.Key==kv.Value.Key&&t.Active))task.Stop("连接中断");
             }
             foreach(string k in approved.Keys.Where(k=>!sessions.ContainsKey(approved[k])).ToArray())approved.Remove(k);
             foreach(string k in tickets.Keys.Where(k=>tickets[k].Session.Stop.IsCancellationRequested).ToArray())tickets.Remove(k);
@@ -171,13 +193,17 @@ public sealed partial class Hub
     public void Sweep(){
         lock(gate){
             var now=DateTime.UtcNow;
+            if(now>=CodeExpires)RotateCode();
             if(Pending?.Expires<=now)RefreshInvite();
-            foreach(var s in sessions.Values.Where(s=>(now-s.Seen).TotalMinutes>15&&!Online(s.Key)).ToArray())Disconnect(s.Key);
+            foreach(var s in sessions.Values.Where(s=>s.Desktop is {} pc?
+                !pc.Connected&&(now-s.Seen).TotalSeconds>30:
+                (now-s.Seen).TotalMinutes>15&&!Online(s.Key)).ToArray())Disconnect(s.Key);
             foreach(var k in tickets.Keys.Where(k=>tickets[k].Until<now).ToArray())tickets.Remove(k);
         }
     }
     public Listing[] Devices(){
-        lock(gate)return peers.Values.Select(p=>new Listing(p,Online(p.Key),history[p.Key].LastOrDefault()))
+        lock(gate)return peers.Values.Select(p=>new Listing(p,Online(p.Key),history[p.Key].LastOrDefault(),
+                p.Desktop&&sessions.Values.Any(s=>s.Key==p.Key&&s.Desktop is {Connected:false})))
             .OrderByDescending(l=>l.Online).ThenByDescending(l=>l.Last?.Time).ToArray();
     }
     public Entry[] Entries(string key,int count=100){
@@ -191,15 +217,20 @@ public sealed partial class Hub
             int from=reset?0:Math.Clamp(offset,0,log.Count-s.Start);
             var batch=log.Skip(s.Start+from).Take(80).Select(m=>new {
                 id=m.Id, time=m.Time.ToString("HH:mm"), mine=!m.Outgoing, text=m.Text,
-                file=m.File, size=m.Size,media=m.Outgoing?m.MediaType:null
+                file=m.File, size=m.Size,media=m.Outgoing?m.MediaType:null,folder=m.Tree?.Files
             }).ToArray();
             return new {name=peers[s.Key].Name,messages=batch,next=from+batch.Length,reset,revision=s.Revision};
         }
     }
-    public string? Ticket(Session s,string id,bool preview=false){
+    public string? Ticket(Session s,string id,bool preview=false,int? index=null){
         lock(gate){
             var file=history[s.Key].Skip(s.Start).FirstOrDefault(m=>m.Id==id&&m.Outgoing&&m.File);
             if(file==null||(preview&&file.MediaType==null)||s.Stop.IsCancellationRequested)return null;
+            if(index.HasValue){
+                if(file.Tree==null||index.Value<0||index.Value>=file.Tree.Nodes.Length||file.Tree.Nodes[index.Value].Directory)return null;
+                var node=file.Tree.Nodes[index.Value];
+                file=file with{Tree=null,Text=Path.GetFileName(node.Name),Path=node.Resolve(file.Path!),Size=node.Size,Modified=node.Modified};
+            }
             if(tickets.Count>=1024)return null;
             var key=RandomKey();
             tickets[key]=new(s,file,DateTime.UtcNow.AddMinutes(2),preview);
@@ -218,22 +249,36 @@ public sealed partial class Hub
     public void Forward(string source,string id,string destination){
         lock(gate){
             var original=history[source].First(m=>m.Id==id);
+            if(original.Tree!=null)throw new InvalidOperationException("请使用文件夹的转发菜单确认内容。");
             if(original.File&&!original.Matches(new FileInfo(original.Path!)))
                 throw new IOException("原文件已移动、删除或变更，请重新选择文件。");
             Add(destination,original.Text,original.Path);
         }
     }
-    public void Add(string key,string text,string? path=null,Session? fromPhone=null,string? uploadId=null){
+    public Entry Add(string key,string text,string? path=null,Session? fromPhone=null,string? uploadId=null,
+        FolderMap? tree=null,string? wireId=null,Session? expected=null){
         lock(gate){
             fromPhone?.Stop.Token.ThrowIfCancellationRequested();
-            if(fromPhone==null&&!Online(key))throw new InvalidOperationException("手机已离线，请重新打开手机页面。");
+            expected?.Stop.Token.ThrowIfCancellationRequested();
+            if(fromPhone==null&&!Online(key))throw new InvalidOperationException("设备已离线，请重新连接。");
             if(string.IsNullOrWhiteSpace(text)||text.Length>16000)throw new ArgumentException("请输入 1 至 16000 个字符。");
-            FileInfo? file=path==null?null:new FileInfo(path);
-            var m=new Entry(RandomKey(),DateTime.Now,fromPhone==null,text,path,file?.Length??0,file?.LastWriteTimeUtc.Ticks??0,uploadId);
+            var native=sessions.Values.FirstOrDefault(s=>s.Key==key)?.Desktop;
+            if(tree!=null&&native is {Folders:false})throw new InvalidOperationException("请先将另一台电脑升级到 0.8.0 或更新版本。");
+            FileInfo? file=path==null||tree!=null?null:new FileInfo(path);
+            var m=new Entry(RandomKey(),DateTime.Now,fromPhone==null,text,path,tree?.Total??file?.Length??0,file?.LastWriteTimeUtc.Ticks??0,uploadId,tree,
+                tree!=null&&native==null&&fromPhone==null?"已分享至网页":null);
             File.AppendAllText(Log(key),StoreMessage(m)+Environment.NewLine);
             history[key].Add(m);
+            if(tree!=null&&(fromPhone!=null||native!=null))
+                Folders[m.Id]=new FolderJob(key,m,wireId??m.Id);
+            if(fromPhone==null&&native is {} desktop){
+                desktop.Pending.Add(m.Id);
+                delivery[m.Id]="发送中";
+                desktop.Queue.Writer.TryWrite(m);
+            }
             if(fromPhone!=null)Incoming?.Invoke(m,key);
             Changed?.Invoke();
+            return m;
         }
     }
     public static string SafeName(string name){
@@ -249,6 +294,7 @@ public sealed partial class Hub
     }
     public async Task Upload(Session s,string original,long length,Stream input,CancellationToken cancel){
         string folder=Options.Folder;
+        CheckSpace(folder,length);
         Directory.CreateDirectory(folder);
         var name=SafeName(original);
         var part=Path.Combine(folder,"."+RandomKey()+".part");

@@ -20,6 +20,7 @@ public sealed partial class Hub
             File.WriteAllLines(path+".new",keep.Select(StoreMessage));
             File.Move(path+".new",path,true);
             foreach(var s in sessions.Values.Where(s=>s.Key==key)){
+                if(s.Desktop is {} pc)pc.Pending.ExceptWith(ids);
                 var before=log.Take(s.Start).Count(m=>ids.Contains(m.Id));
                 s.Start-=before;
                 if(before!=removed.Length)s.Revision++;
@@ -27,6 +28,11 @@ public sealed partial class Hub
             foreach(var ticket in tickets.Where(kv=>kv.Value.Session.Key==key&&ids.Contains(kv.Value.File.Id)).ToArray())
                 tickets.Remove(ticket.Key);
             history[key]=keep;
+            foreach(string id in ids){
+                delivery.Remove(id);
+                DraftResult?.Invoke(id,true);
+                if(Folders.TryRemove(id,out var task))task.Cancelled=true;
+            }
             Changed?.Invoke();
             return removed;
         }
@@ -69,13 +75,16 @@ public sealed partial class Hub
             if(done==total){CommitUpload(s,path,name,folder,job);return total;}
             // Unfinished blocks are not checkpoints, even if the last process crashed.
             done-=done%Block;
+            if(input==null||offset==0)CheckSpace(folder,total-done);
             if(input==null)return done;
             if(done!=offset)throw new BadHttpRequestException("请重新同步进度",409);
             using var linked=CancellationTokenSource.CreateLinkedTokenSource(cancel,s.Stop.Token);
             await using(var dest=new FileStream(path,FileMode.OpenOrCreate,FileAccess.Write,FileShare.None,131072,true)){
                 dest.SetLength(done);dest.Position=done;
                 try{
-                    await Copy(s.Key,name,false,count,input,dest,linked.Token,done,total);
+                    if(s.Desktop!=null&&input is MemoryStream data&&data.Length-data.Position==count)
+                        await data.CopyToAsync(dest,linked.Token);
+                    else await Copy(s.Key,name,false,count,input,dest,linked.Token,done,total);
                     await dest.FlushAsync(linked.Token);
                 }catch{dest.SetLength(done);throw;}
             }

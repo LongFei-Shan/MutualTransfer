@@ -37,7 +37,7 @@ public partial class MainWindow : Window
             app.Run(window);
         }catch(Exception e){MessageBox.Show(e.Message,"互传启动失败");}
     }
-    enum View{Scan,Chat,History,Bluetooth,Settings}
+    enum View{Scan,Computers,Chat,History,Bluetooth,Settings}
     readonly Hub hub;
     readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromMilliseconds(500)};
     readonly Dictionary<string,string> drafts=new();
@@ -58,13 +58,16 @@ public partial class MainWindow : Window
         if(Edition.Portable)Title="互传 · 便携版";
         EditionInfo.Text=Edition.Description;
         StoragePath.Text=hub.DataPath;
-        PcName.Text=Environment.MachineName;
+        PcName.Text=hub.ComputerName;
         ApplyTheme();
         CommandManager.AddPreviewExecutedHandler(Draft,(_,e)=>{
             if(e.Command==ApplicationCommands.Paste&&PasteAttachment())e.Handled=true;
         });
         Navigate(View.Scan);
+        hub.DraftResult+=(id,ok)=>Dispatcher.InvokeAsync(()=>FinishDraft(id,ok));
         if(preview)return;
+        hub.ApproveFolder=(peer,name,files,size,ct)=>Dispatcher.InvokeAsync(()=>
+            !closed&&!ct.IsCancellationRequested&&FolderDialog(peer,name,files,size,-1,true,false,ct)).Task;
         _=Task.Run(()=>ExplorerSend.Listen(paths=>Dispatcher.InvokeAsync(()=>{
             if(closed)return;
             Restore();QueuePaths(paths);
@@ -80,7 +83,7 @@ public partial class MainWindow : Window
         hub.Incoming+=(m,key)=>Dispatcher.InvokeAsync(()=>{
             if(closed)return;
             if(key!=selected||view!=View.Chat||!IsActive)unread.Add(key);
-            if(!IsActive)tray.ShowBalloonTip(2500,"互传",m.File?"收到一个文件":"收到一条新消息",Forms.ToolTipIcon.Info);
+            if(!IsActive)tray.ShowBalloonTip(2500,"互传",m.Tree!=null?"开始接收文件夹":m.File?"收到一个文件":"收到一条新消息",Forms.ToolTipIcon.Info);
         });
         Activated+=(_,_)=>{
             if(selected!=null&&view==View.Chat&&unread.Remove(selected))Update();
@@ -95,13 +98,13 @@ public partial class MainWindow : Window
         NetworkChange.NetworkAddressChanged+=NetworkChanged;
         Closed+=(_,_)=>{
             closed=true;
-            lifetime.Cancel();packing?.Cancel();
+            lifetime.Cancel();packing?.Cancel();discovery?.Dispose();
             NetworkChange.NetworkAddressChanged-=NetworkChanged;
             timer.Stop();tray.Visible=false;tray.Dispose();menu.Dispose();
             hub.Disconnect();
             if(server!=null)Task.Run(async()=>await server.DisposeAsync()).Wait(TimeSpan.FromSeconds(3));
         };
-        Closing+=(_,e)=>{if((!hub.Transfers.IsEmpty||packing!=null)&&!Confirm("还有文件正在打包或传输，确定中止并退出吗？"))e.Cancel=true;};
+        Closing+=(_,e)=>{if((!hub.Transfers.IsEmpty||packing!=null||hub.Folders.Values.Any(j=>j.Active)||pendingDrafts.Count>0)&&!Confirm("还有文件正在准备或传输，确定中止并退出吗？"))e.Cancel=true;};
     }
     void Restore(){ShowInTaskbar=true;ShowActivated=true;Show();WindowState=WindowState.Normal;Activate();}
     Network? AutoNetwork()=>Network.Available(hub.Options.StrictLan).FirstOrDefault();
@@ -117,6 +120,8 @@ public partial class MainWindow : Window
         if(busy)return;
         busy=true;StrictLan.IsEnabled=false;
         try{
+            joining?.Cancel();
+            discovery?.Dispose();discovery=null;
             hub.Disconnect();hub.RefreshInvite();
             var old=server;server=null;network=n;
             firewall=null;
@@ -131,6 +136,7 @@ public partial class MainWindow : Window
                     if(closed)await candidate.DisposeAsync();
                     else {
                         server=candidate;
+                        StartDiscovery();
                         _=CheckFirewall();
                     }
                     break;
@@ -146,7 +152,9 @@ public partial class MainWindow : Window
         }
     }
     void Tick(object? sender,EventArgs args){
+        UpdateTasks();
         if(view==View.Scan&&server!=null&&server.Visit!=displayedVisit)ShowNetworkState();
+        if(view==View.Computers&&ticks%2==0)ShowNearby();
         if(++ticks%4==0){
             hub.Sweep();
             if(!busy&&network!=null&&!network.Active())NetworkChanged(this,EventArgs.Empty);
@@ -157,15 +165,15 @@ public partial class MainWindow : Window
         Transfers.Children.Clear();
         foreach(var t in hub.Transfers.Values.Take(2)){
             long done=Interlocked.Read(ref t.Done);
-            double speed=(done-t.Initial)/Math.Max(.1,t.Watch.Elapsed.TotalSeconds);
             var bar=new StackPanel{Margin=new Thickness(20,5,20,8)};
             bar.Children.Add(Label((t.Outgoing?"发送  ":"接收  ")+t.Name,12,"Quiet"));
             bar.Children.Add(new ProgressBar{Minimum=0,Maximum=Math.Max(1,t.Length),Value=done,Height=4,Margin=new Thickness(0,6,0,4),Foreground=B("Blue"),BorderThickness=new Thickness(0)});
-            bar.Children.Add(Label($"{Size(done)} / {Size(t.Length)}     {Size((long)speed)}/s     预计还需 {Math.Ceiling((t.Length-done)/Math.Max(1,speed))} 秒",12,"Quiet"));
+            bar.Children.Add(Label($"{Size(done)} / {Size(t.Length)}     {Speeds(t.Rates)}     {Estimate(t.Rates)}",12,"Quiet"));
             Transfers.Children.Add(bar);
         }
     }
     void Navigate(View page,string? key=null){
+        if(page!=View.Computers)joining?.Cancel();
         multi=false;marked.Clear();
         if(selected!=null)drafts[selected]=Draft.Text;
         if(key!=null)selected=key;
@@ -177,12 +185,19 @@ public partial class MainWindow : Window
         Search.Clear();
         ErrorBar.Visibility=Visibility.Collapsed;
         QrView.Visibility=Vis(page==View.Scan);
+        ComputerView.Visibility=Vis(page==View.Computers);
         Chat.Visibility=ChatTools.Visibility=Vis(page is View.Chat or View.History);
         Preferences.Visibility=Vis(page==View.Settings);
         BtView.Visibility=Vis(page==View.Bluetooth);
         SearchBar.Visibility=Vis(page==View.History);
         Scan.Background=B(page==View.Scan?"Tint":"Paper");
-        if(page==View.Settings){ReloadNetworks();ExplorerCaption();}
+        Computers.Background=B(page==View.Computers?"Tint":"Paper");
+        if(page==View.Settings){
+            ReloadNetworks();ExplorerCaption();AliasField.Text=hub.ComputerName;
+            DiscoveryOption.IsChecked=hub.Options.Discovery;
+            FolderThreshold.SelectedItem=FolderThreshold.Items.Cast<ComboBoxItem>().FirstOrDefault(i=>int.Parse((string)i.Tag)==hub.Options.ConfirmFolderMB);
+        }
+        RefreshAttachments();
         Update();
         if(view==View.History)Search.Focus();
     }
@@ -203,7 +218,7 @@ public partial class MainWindow : Window
         int d=online==null?35:41;
         var g=new Grid();
         string[] colors=["#287EF4","#8363E7","#169F97","#DB7956"];
-        var symbol=Label(pc?"\uE7F4":"\uE8EA",pc?18:20);
+        var symbol=Label(pc||computerKeys.Contains(key!)?"\uE7F4":"\uE8EA",pc?18:20);
         symbol.FontFamily=new FontFamily("Segoe MDL2 Assets");symbol.HorizontalAlignment=HorizontalAlignment.Center;
         symbol.Foreground=pc?B("Blue"):Brushes.White;
         g.Children.Add(new Border{Background=pc?B("Side"):ColorBrush(colors[(int)key![0]%colors.Length]),CornerRadius=new CornerRadius(pc?10:d),Child=symbol});
@@ -212,9 +227,11 @@ public partial class MainWindow : Window
     }
     void Update(){
         var devices=hub.Devices();
+        computerKeys.Clear();
         Peers.Children.Clear();
         foreach(var item in devices){
             var p=item.Peer;
+            if(p.Desktop||p.BrowserPc)computerKeys.Add(p.Key);
             lastOnline[p.Key]=item.Online;
             bool active=selected==p.Key&&view is View.Chat or View.History;
             var row=new DockPanel();
@@ -241,11 +258,16 @@ public partial class MainWindow : Window
         if(req!=null){
             if(req.Id!=pendingId&&!IsActive)tray?.ShowBalloonTip(3000,"互传","有设备请求连接，请核对配对码。",Forms.ToolTipIcon.Info);
             pendingId=req.Id;
-            RequestName.Text=req.Name+"  ·  "+req.Address;
+            RequestName.Text=(req.Desktop?"电脑 · ":req.BrowserPc?"电脑网页 · ":"")+req.Name+"  ·  "+req.Address;
             RequestCode.Text="请核对配对码   "+req.Code;
         }
         Status.Foreground=B("Quiet");
         switch(view){
+            case View.Computers:
+                Heading.Text="电脑互传";
+                Status.Text=(hub.Options.StrictLan?"严格局域网":"兼容模式")+" · "+(server==null?"未监听":network?.Name);
+                ShowNearby();
+                break;
             case View.Scan:
                 Heading.Text="扫码连接设备";
                 Status.Text=(hub.Options.StrictLan?"严格局域网":"兼容模式")+" · "+(server==null?"未监听":network?.Label);
@@ -258,6 +280,7 @@ public partial class MainWindow : Window
                     if(shownLink!=null)server?.ResetVisit();
                     shownLink=server?.Link;
                     QR.Source=server==null?null:Bitmap(new MemoryStream(server.Qr()),0);
+                    FitQr();
                 }
                 ShowNetworkState();
                 break;
@@ -268,14 +291,19 @@ public partial class MainWindow : Window
             default:
                 var device=devices.First(d=>d.Peer.Key==selected);
                 Heading.Text=device.Peer.Name;
-                Status.Text=device.Online?"●  在线 · 局域网":"○  离线 · 记录保存在本机";
+                Status.Text=device.Online?(device.Peer.Desktop?"●  在线 · 电脑直连":device.Peer.BrowserPc?"●  在线 · 电脑网页":"●  在线 · 局域网"):
+                    device.Connecting?"○  正在连接":"○  离线 · 记录保存在本机";
+                OfflineText.Text=device.Connecting?"正在等待连接，恢复后可继续收发":"设备离线，连接后可继续收发";
+                PeerReconnect.Content=device.Peer.Desktop?"连接电脑":device.Peer.BrowserPc?"查看连接码":"扫码重连";
                 if(device.Online)Status.Foreground=B("Green");
                 Composer.Visibility=Vis(!multi&&view==View.Chat&&device.Online);
                 Offline.Visibility=Vis(!multi&&view==View.Chat&&!device.Online);
                 MultiButton.Content=multi?"退出多选":"多选";
                 SelectionBar.Visibility=Vis(multi);
                 HistoryCaption.Text=view==View.Chat?"聊天记录":"返回会话";
-                if(lastFeed!=device.Last?.Id||lastFeed==null){lastFeed=device.Last?.Id;RenderFeed();}
+                if(lastFeed!=device.Last?.Id||lastFeed==null||deliveryRevision!=hub.DeliveryRevision){
+                    deliveryRevision=hub.DeliveryRevision;lastFeed=device.Last?.Id;RenderFeed();
+                }
                 break;
         }
     }
@@ -296,6 +324,7 @@ public partial class MainWindow : Window
         }
         var batch=set.TakeLast(limit+1).ToArray();
         visibleBatch=batch.TakeLast(limit).ToArray();
+        refreshCards.Clear();
         Feed.Children.Clear();
         var empty=Label(history?"没有匹配的记录":"已连接，可以发送文件或文字",13,"Quiet");
         empty.HorizontalAlignment=HorizontalAlignment.Center;
@@ -330,12 +359,18 @@ public partial class MainWindow : Window
         body.ToolTip=m.Time.ToString("yyyy/MM/dd HH:mm:ss");
         body.Background=Brushes.Transparent;
         var menu=new ContextMenu{FontFamily=FontFamily,FontSize=14};
-        if(m.File)FileBubble(body,menu,m,align);
+        if(m.Tree!=null)FolderBubble(body,menu,m,align);
+        else if(m.File)FileBubble(body,menu,m,align);
         else{
             var message=new TextBox{Text=m.Text,TextWrapping=TextWrapping.Wrap,IsReadOnly=true,
                 Background=Brushes.Transparent,BorderThickness=new Thickness(0),Padding=new Thickness(0),
                 Foreground=B("Ink"),ContextMenu=menu,Cursor=Cursors.IBeam,IsReadOnlyCaretVisible=false};
             body.Children.Add(new Border{Background=B(right?"Tint":"Side"),Child=message,CornerRadius=right?new CornerRadius(12,3,12,12):new CornerRadius(3,12,12,12),Padding=new Thickness(12,9,12,9)});
+            if(right&&hub.Delivery(m.Id) is string state){
+                var sent=Label(state,11,"Quiet");
+                sent.HorizontalAlignment=HorizontalAlignment.Right;sent.Margin=new Thickness(0,4,2,0);
+                body.Children.Add(sent);
+            }
             Item(menu,"复制文字","\uE8C8",()=>CopyText(m.Text));
             var selection=Item(menu,"复制选中文字","\uE8C3",()=>CopyText(message.SelectedText));
             menu.Opened+=(_,_)=>selection.Visibility=Vis(message.SelectionLength>0);
@@ -351,6 +386,14 @@ public partial class MainWindow : Window
         Item(menu,"删除记录…","\uE74D",()=>DeleteMessages([m]));
         body.ContextMenu=menu;
         return row;
+    }
+    void FitQr(){
+        if(QR.Source is not BitmapSource image)return;
+        // Qr() produces eight pixels per square including the quiet zone.
+        int modules=image.PixelWidth/8;
+        double scale=VisualTreeHelper.GetDpi(QR).DpiScaleX;
+        int pixels=Math.Max(1,(int)Math.Round(228*scale/modules));
+        QR.Width=QR.Height=pixels*modules/scale;
     }
     static BitmapImage Bitmap(Stream input,int width){
         using(input){
@@ -483,7 +526,7 @@ public partial class MainWindow : Window
     }
     void OpenData(object sender,RoutedEventArgs e)=>Launch(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),"\""+hub.DataPath+"\"");
     void Locate(string path){
-        if(!File.Exists(path)){Error("文件已被移动或删除。");return;}
+        if(!File.Exists(path)&&!Directory.Exists(path)){Error("文件已被移动或删除。");return;}
         Launch(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),"/select,\""+path+"\"");
     }
     static void Launch(string target,string args="")=>Process.Start(new ProcessStartInfo(target,args){UseShellExecute=true,WorkingDirectory=Environment.SystemDirectory});
@@ -496,7 +539,7 @@ public partial class MainWindow : Window
         if(picker.ShowDialog(this)==true)SendPaths(picker.FileNames);
     }
     void SendPaths(IEnumerable<string> files){
-        if(selected==null||!lastOnline.GetValueOrDefault(selected)){Error("请先连接手机。");return;}
+        if(selected==null||!lastOnline.GetValueOrDefault(selected)){Error("请先连接设备。");return;}
         SendBatch(selected,files.ToArray());
     }
     void OnDrag(object sender,DragEventArgs e){
@@ -511,25 +554,22 @@ public partial class MainWindow : Window
         else if(Clipboard.ContainsImage()&&Clipboard.GetImage() is BitmapSource image){
             var encoder=new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(image));
-            var path=Path.Combine(hub.Options.Folder,"截图_"+DateTime.Now.ToString("yyyyMMdd_HHmmss_fff")+".png");
-            Directory.CreateDirectory(hub.Options.Folder);
-            using(var file=new FileStream(path,FileMode.CreateNew))encoder.Save(file);
-            SendPaths([path]);
+            using var bytes=new MemoryStream();
+            encoder.Save(bytes);
+            if(selected!=null)StageScreenshot(selected,bytes.ToArray());
         }else return false;
         return true;
     }
     void KeyDownDraft(object sender,KeyEventArgs e){
         if(e.Key==Key.V&&Keyboard.Modifiers==ModifierKeys.Control&&PasteAttachment()){e.Handled=true;return;}
-        if(e.Key==Key.Enter&&Keyboard.Modifiers==ModifierKeys.None){e.Handled=true;Send(sender,e);}
+        if(e.Key==Key.Enter&&Keyboard.Modifiers==ModifierKeys.None){e.Handled=true;if(!e.IsRepeat)Send(sender,e);}
     }
     void DraftChanged(object sender,TextChangedEventArgs e){if(Placeholder!=null)Placeholder.Visibility=Vis(Draft.Text.Length==0);}
     void Send(object sender,RoutedEventArgs e){
-        if(selected!=null&&!string.IsNullOrWhiteSpace(Draft.Text)){
-            hub.Add(selected,Draft.Text);Draft.Clear();Draft.Focus();
-        }
+        SubmitDraft();
     }
     void ToggleTheme(object sender,RoutedEventArgs e){
-        hub.Configure(hub.Options with{Dark=!hub.Options.Dark});ApplyTheme();lastFeed=null;Update();
+        hub.Configure(hub.Options with{Dark=!hub.Options.Dark});ApplyTheme();RefreshAttachments();lastFeed=null;Update();
     }
     void ApplyTheme(){
         bool dark=hub.Options.Dark;
@@ -539,6 +579,8 @@ public partial class MainWindow : Window
         for(int i=0;i<names.Length;i++)Resources[names[i]]=ColorBrush(colors[i]);
         Theme.Content=dark?"\uE706":"\uE708";
         Scan.Background=B(view==View.Scan?"Tint":"Paper");
+        Computers.Background=B(view==View.Computers?"Tint":"Paper");
+        shownNearby=null;
     }
     void Licenses(object sender,RoutedEventArgs e){
         var body=new TextBox{TextWrapping=TextWrapping.Wrap,IsReadOnly=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Padding=new Thickness(20),Text=Edition.Description+"\n\n"};

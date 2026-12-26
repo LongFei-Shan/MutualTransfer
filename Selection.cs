@@ -52,7 +52,7 @@ public partial class MainWindow
     void CountMarked(){
         SelectedCount.Text=$"已选 {marked.Count} 条";
         ForwardButton.IsEnabled=DeleteButton.IsEnabled=marked.Count>0;
-        SaveButton.IsEnabled=Chosen().Any(m=>m.File);
+        SaveButton.IsEnabled=Chosen().Any(m=>m.File&&m.Tree==null);
     }
     void SelectVisible(object sender,RoutedEventArgs e){
         bool remove=visibleBatch.All(m=>marked.Contains(m.Id));
@@ -63,10 +63,15 @@ public partial class MainWindow
     void ForwardMany(object sender,RoutedEventArgs e){
         var list=Chosen();
         string key=selected!;
-        Destination((Button)sender,target=>{
+        Destination((Button)sender,async target=>{
             int sent=0;
             try{
-                foreach(var m in list){hub.Forward(key,m.Id,target);sent++;}
+                foreach(var m in list){
+                    if(m.Tree!=null){
+                        if(!await ConfirmDirectory(hub.Connected(target),m.Path!,m.Tree))break;
+                    }else hub.Forward(key,m.Id,target);
+                    sent++;
+                }
                 EndMulti();Notify($"已发送 {sent} 条消息");
             }catch(Exception ex){
                 marked.ExceptWith(list.Take(sent).Select(m=>m.Id));RenderFeed();
@@ -75,7 +80,7 @@ public partial class MainWindow
         });
     }
     async void SaveMany(object sender,RoutedEventArgs e){
-        var files=Chosen().Where(m=>m.File).ToArray();
+        var files=Chosen().Where(m=>m.File&&m.Tree==null).ToArray();
         var picker=new Microsoft.Win32.OpenFolderDialog{Title="批量保存选中的文件和图片"};
         if(files.Length==0||picker.ShowDialog(this)!=true)return;
         var folder=picker.FolderName;
@@ -102,10 +107,10 @@ public partial class MainWindow
         if(list.Length==0||selected==null)return;
         var key=selected;
         var recycle=new CheckBox{Content="同时将收到的文件移到回收站",Foreground=B("Ink"),Margin=new Thickness(0,16,0,0),
-            Visibility=Vis(list.Any(m=>m.File&&!m.Outgoing)),IsChecked=false};
+            Visibility=Vis(list.Any(m=>m.File&&!m.Outgoing&&m.Tree==null)),IsChecked=false};
         var box=new StackPanel{Margin=new Thickness(22)};
         box.Children.Add(new TextBlock{Text=$"删除 {list.Length} 条消息？",FontWeight=FontWeights.Bold,FontSize=17});
-        box.Children.Add(new TextBlock{Text="本机记录将移除，手机刷新后无法再下载这些文件。已下载的副本和电脑发送的原件不受影响。",Margin=new Thickness(0,10,0,0),TextWrapping=TextWrapping.Wrap});
+        box.Children.Add(new TextBlock{Text="将删除本机记录，网页刷新后无法再下载这些文件。对方电脑上的记录、已接收的文件和本机发送的原件会保留。",Margin=new Thickness(0,10,0,0),TextWrapping=TextWrapping.Wrap});
         box.Children.Add(recycle);
         var dialog=new Window{Owner=this,Title="删除记录",ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.CenterOwner,
             Width=404,SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.NoResize,Background=B("Paper"),Foreground=B("Ink"),FontFamily=FontFamily,FontSize=14,Content=box};
@@ -118,7 +123,7 @@ public partial class MainWindow
         if(dialog.ShowDialog()!=true)return;
         var removed=hub.DeleteRecords(key,list.Select(m=>m.Id).ToHashSet());
         int skipped=0;
-        foreach(var m in removed.Where(m=>m.File).DistinctBy(m=>m.Path,StringComparer.OrdinalIgnoreCase)){
+        foreach(var m in removed.Where(m=>m.File&&m.Tree==null).DistinctBy(m=>m.Path,StringComparer.OrdinalIgnoreCase)){
             if(m.Outgoing){hub.ReleasePackage(m.Path!);continue;}
             if(recycle.IsChecked!=true)continue;
             try{

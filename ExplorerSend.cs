@@ -99,12 +99,13 @@ public partial class MainWindow
         }
         if(menu.Items.Count>0)menu.Items.Add(new Separator());
         Item(menu,"扫码连接设备","\uED14",()=>Navigate(View.Scan));
+        Item(menu,"连接附近电脑","\uE7F4",()=>Navigate(View.Computers));
         menu.IsOpen=true;
     }
     void PendingDestination(object sender,RoutedEventArgs e){
         var batch=queued.ToArray();
         Destination((Button)sender,key=>{
-            if(packing!=null){Notify("请等待当前打包完成");return;}
+            if(packing!=null){Notify("请等待当前统计完成");return;}
             Navigate(View.Chat,key);
             foreach(string p in batch)queued.Remove(p);
             QueuePaths([]);
@@ -112,29 +113,22 @@ public partial class MainWindow
         });
     }
     void ChooseDirectory(object sender,RoutedEventArgs e){
-        var dialog=new Microsoft.Win32.OpenFolderDialog{Title="将文件夹打包为 ZIP 发送",Multiselect=true};
+        var dialog=new Microsoft.Win32.OpenFolderDialog{Title="选择要发送的文件夹",Multiselect=true};
         if(dialog.ShowDialog(this)==true)SendPaths(dialog.FolderNames);
     }
     void CancelPackage(object sender,RoutedEventArgs e)=>packing?.Cancel();
     async void SendBatch(string key,string[] paths){
-        if(packing!=null){Error("请等待当前打包完成后再发送文件。");return;}
-        using var stop=new CancellationTokenSource();
         try{
-            foreach(var path in paths){
-                stop.Token.ThrowIfCancellationRequested();
-                if(File.Exists(path))hub.Add(key,Path.GetFileName(path),path);
-                else if(Directory.Exists(path)){
-                    packing=stop;Packaging.Visibility=Visibility.Visible;
-                    PackageText.Text="正在打包  ·  "+Path.GetFileName(path);
-                    var zip=await Task.Run(()=>hub.Pack(path,stop.Token));
-                    try{
-                        stop.Token.ThrowIfCancellationRequested();
-                        hub.Add(key,Path.GetFileName(zip),zip);
-                    }catch{hub.ReleasePackage(zip);throw;}
-                }else throw new FileNotFoundException("找不到文件或目录："+path);
+            var target=hub.Connected(key);
+            var folders=new List<string>();
+            foreach(string path in paths){
+                if(Directory.Exists(path))folders.Add(path);
+                else if(File.Exists(path))StageFile(key,path);
+                else Error("找不到文件或目录："+path);
             }
-        }catch(OperationCanceledException){Notify("已取消，之前发送的项目不受影响");}
-        catch(Exception ex){Error("已停止发送："+ex.Message);}
-        finally{packing=null;Packaging.Visibility=Visibility.Collapsed;}
+            RefreshAttachments();
+            Draft.Focus();
+            foreach(string path in folders)await ConfirmDirectory(target,path);
+        }catch(Exception ex){Error(ex.Message);}
     }
 }

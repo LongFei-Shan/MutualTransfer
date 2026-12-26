@@ -36,6 +36,10 @@ partial class Checks{
     [STAThread]
     public static void Main(string[] args){
         NetworkTests();
+        if(args.Contains("--throughput")){Task.Run(()=>Throughput(args.Contains("--latency"),!args.Contains("--legacy"))).GetAwaiter().GetResult();return;}
+        if(args is ["--peer08",string prior]){Task.Run(()=>TestPreviousPeer(prior)).GetAwaiter().GetResult();return;}
+        if(args.Contains("--desktop-only")){Task.Run(DesktopTests).GetAwaiter().GetResult();return;}
+        if(args.Contains("--discovery-only")){Task.Run(DiscoveryTest).GetAwaiter().GetResult();return;}
         if(args is ["--inspect-firewall",string exe]){
             int number=0;
             foreach(var adapter in Network.Available()){
@@ -46,7 +50,7 @@ partial class Checks{
         }
         if(args.Contains("--network-only"))return;
         bool demo=args.Contains("--preview");
-        if(demo)SampleConversation();else Task.Run(Run).GetAwaiter().GetResult();
+        if(demo||args.Contains("--qr-only"))SampleConversation();else Task.Run(Run).GetAwaiter().GetResult();
         var app=new Application();
         var window=new MainWindow(h,true);
         ((TextBlock)window.FindName("PcName")).Text="Home-PC";
@@ -60,6 +64,16 @@ partial class Checks{
         typeof(LanServer).GetProperty("Url")!.SetValue(server,"http://192.168.50.10:8899");
         void Render(string page,string file){
             t.GetMethod("Navigate",flags)!.Invoke(window,[Enum.Parse(t.GetNestedType("View",flags)!,page),first]);
+            if(file=="computers"){
+                NearbyComputer[] sample=[new("办公电脑",new IPEndPoint(IPAddress.Parse("192.168.50.15"),8899),"31","sample"),
+                    new("客厅笔记本",new IPEndPoint(IPAddress.Parse("192.168.50.23"),8899),"47","example")];
+                t.GetMethod("RenderNearby",flags)!.Invoke(window,[sample,true]);
+                if(demo){
+                    ((TextBlock)window.FindName("LocalComputer")).Text="本机连接码  ·  Home-PC";
+                    ((TextBlock)window.FindName("MyCode")).Text="123 456";
+                    ((TextBlock)window.FindName("PinCountdown")).Text="4:58 后更新";
+                }
+            }
             var view=(FrameworkElement)window.Content;
             view.Measure(new Size(976,690));view.Arrange(new Rect(0,0,976,690));view.UpdateLayout();
             Dispatcher.CurrentDispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
@@ -81,12 +95,25 @@ partial class Checks{
             var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));
             using var stream=File.Create(".build/"+file+".png");encoder.Save(stream);
         }
+        if(args.Contains("--qr-only")){
+            for(int j=0;j<24;j++){h.RefreshInvite();Render("Scan","test-scan");}
+            window.Close();return;
+        }
         if(demo){
+            t.GetMethod("Navigate",flags)!.Invoke(window,[Enum.Parse(t.GetNestedType("View",flags)!,"Chat"),first]);
+            t.GetMethod("StageFile",flags)!.Invoke(window,[first,Path.GetFullPath("docs/computers.png")]);
+            t.GetMethod("StageFile",flags)!.Invoke(window,[first,Path.Combine(root,"周末骑行","装备清单.txt")]);
+            ((TextBox)window.FindName("Draft")).Text="这是连接示意图和装备清单。";
             Render("Chat","desktop-sample");
+            Render("Computers","computers");
             window.Close();
             return;
         }
         Render("Scan","connect");
+        Render("Computers","computers");
+        Test(((TextBlock)window.FindName("BrowserAddress")).Text==server.Url&&
+            ((TextBlock)window.FindName("MyCode")).Text.Replace(" ","")==h.JoinCode&&
+            ((StackPanel)window.FindName("NearbyList")).Children.Count==2,"WPF computers pane with code, address and nearby peers");
         var fw=t.GetField("firewall",flags)!;
         fw.SetValue(window,new FirewallCheck(FirewallState.Blocked,4));
         t.GetMethod("SetDiagnostics",flags)!.Invoke(window,[true]);
@@ -124,6 +151,7 @@ partial class Checks{
         t.GetMethod("SelectVisible",flags)!.Invoke(window,[window,new RoutedEventArgs()]);
         Test(((TextBlock)window.FindName("SelectedCount")).Text=="已选 3 条","WPF multi-select visible messages");
         t.GetMethod("EndMulti",flags)!.Invoke(window,[]);
+        CheckDraftUi(window,server);
         window.Close();
     }
     static void SampleConversation(){
@@ -134,8 +162,10 @@ partial class Checks{
         }
         var tablet=Connect('a',"我的平板");
         h.Add(tablet.Key,"周末阅读清单");
-        var office=Connect('b',"工作手机");
-        h.Add(office.Key,"下午三点开会");
+        var request=h.Ask(h.JoinCode,new string('b',48),"办公电脑","127.0.0.1",true)!;
+        h.Decide(request.Id,true);
+        var office=h.Authenticate(h.Check(request.Id,"127.0.0.1").token!)!;
+        h.Add(office.Key,"下午三点开会",null,office);
         h.Disconnect();
         var phone=Connect('c',"我的手机");
         first=phone.Key;
@@ -145,9 +175,9 @@ partial class Checks{
         File.WriteAllText(plan,"从东门出发，沿湖骑行到观景台。");
         h.Add(first,"周六上午 8 点，公园东门集合。",null,phone);
         h.Add(first,"骑行路线.txt",plan,phone);
-        var zip=h.Pack(folder,default);
+        File.WriteAllText(Path.Combine(folder,"装备清单.txt"),"头盔、手套、水壶");
         h.Add(first,"路线和出发前的准备清单");
-        h.Add(first,"周末骑行.zip",zip);
+        h.SendFolder(folder,h.ScanFolder(folder,default),phone);
     }
     static void CheckMessages(MainWindow window,LanServer server){
         const BindingFlags flags=BindingFlags.NonPublic|BindingFlags.Static;
@@ -201,10 +231,13 @@ partial class Checks{
         var bytes=new byte[pixels.PixelWidth*pixels.PixelHeight*4];
         pixels.CopyPixels(bytes,pixels.PixelWidth*4,0);
         var reader=new ZXing.BarcodeReaderGeneric();
+        reader.Options.TryHarder=true;
+        reader.Options.PossibleFormats=new[]{ZXing.BarcodeFormat.QR_CODE};
         var result=reader.Decode(bytes,pixels.PixelWidth,pixels.PixelHeight,ZXing.RGBLuminanceSource.BitmapFormat.BGRA32);
         Test(result?.Text==url,"QR decodes to correct local invitation");
     }
     static async Task Run(){
+        await DesktopTests();
         h.Configure(new Config(Path.Combine(root,"inbox")));
         var net=new Network("WLAN",IPAddress.Parse("192.168.50.10"),24,true);
         Test(net.Contains(IPAddress.Parse("192.168.50.42"))&&!net.Contains(IPAddress.Parse("192.168.4.1")),"IPv4 subnet");
@@ -283,7 +316,7 @@ partial class Checks{
         h.Add(a.Key,"收到，整理好之后发给你。");
         Test(OpenTestHub(root).Entries(a.Key).Length==6,"persistent local chat");
         File.Delete(received);
-        var process=new System.Diagnostics.ProcessStartInfo("node"){UseShellExecute=false,CreateNoWindow=true};
+        var process=new System.Diagnostics.ProcessStartInfo("node"){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true};
         process.ArgumentList.Add("tests/mobile.mjs");
         process.ArgumentList.Add(host.Link);
         using var node=System.Diagnostics.Process.Start(process)!;
@@ -296,9 +329,28 @@ partial class Checks{
         File.WriteAllBytes(cover,host.Qr());
         h.Add(phone,"封面.png",cover);
         await node.WaitForExitAsync(new System.Threading.CancellationTokenSource(30000).Token);
+        if(node.ExitCode!=0)throw new Exception(await node.StandardError.ReadToEndAsync());
         Test(node.ExitCode==0&&h.Entries(phone)[2].Text=="来自安卓网页的文字"&&File.ReadAllText(h.Entries(phone)[3].Path!)=="从手机上传","mobile script text and upload verified at server");
         var upload=File.ReadAllBytes(h.Entries(phone)[4].Path!);
         Test(upload.Length==Hub.Block+57&&upload.All(x=>x==119),"mobile JS resumes interrupted upload without re-sending block 1");
+        process.ArgumentList.Clear();
+        process.ArgumentList.Add("tests/mobile.mjs");
+        process.ArgumentList.Add(host.Url);
+        process.ArgumentList.Add(h.JoinCode);
+        using var pc=System.Diagnostics.Process.Start(process)!;
+        for(int i=0;i<100&&h.Pending==null&&!pc.HasExited;i++)await Task.Delay(50);
+        Test(h.Pending is {Desktop:false,BrowserPc:true},"desktop browser labelled separately from a native connection");
+        var web=h.Decide(h.Pending!.Id,true)!;
+        h.Add(web,"网页已连接");
+        string browserFolder=Path.Combine(root,"浏览器下载");
+        Directory.CreateDirectory(Path.Combine(browserFolder,"目录"));
+        File.WriteAllText(Path.Combine(browserFolder,"目录","清单.txt"),"逐项下载");
+        h.SendFolder(browserFolder,h.ScanFolder(browserFolder,default),h.Connected(web));
+        await pc.WaitForExitAsync(new System.Threading.CancellationTokenSource(15000).Token);
+        if(pc.ExitCode!=0)throw new Exception(await pc.StandardError.ReadToEndAsync());
+        Test(pc.ExitCode==0&&h.Entries(web).Last().Text=="来自电脑浏览器","browser connects using only bare address and PIN");
+        var receivedFolder=h.Entries(web).Single(m=>!m.Outgoing&&m.Tree!=null);
+        Test(File.ReadAllText(Path.Combine(receivedFolder.Path!,"子目录","网页样例.txt"))=="web data","browser folder upload and ZIP or leaf download");
         await FeatureTests(http,host,root);
         first=phone;
     }
