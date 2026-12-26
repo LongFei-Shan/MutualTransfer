@@ -1,0 +1,131 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="互传" Manufacturer="Huchuan" Version="$(var.Version)"
+           Language="2052" Codepage="936" Scope="perUser" InstallerVersion="500"
+           UpgradeCode="245A0860-88F1-49E0-97F2-A985C7F36CB1">
+    <SummaryInformation Description="互传 · Windows $(var.Arch)" Codepage="936"/>
+    <MajorUpgrade DowngradeErrorMessage="已经安装了更新版本的互传。请先卸载该版本。" Schedule="afterInstallInitialize" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="none"/>
+    <Icon Id="HuchuanIcon" SourceFile="app.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="HuchuanIcon"/>
+    <Property Id="ARPCOMMENTS" Value="局域网文件互传 · Windows $(var.Arch)"/>
+    <Property Id="INSTALLFOLDER" Secure="yes"/>
+    <Property Id="HC_PREVIOUS_DIR">
+      <RegistrySearch Id="PreviousInstall" Root="HKCU" Key="Software\Huchuan\Install" Name="Location" Type="raw" Bitness="always64"/>
+    </Property>
+    <SetProperty Id="INSTALLFOLDER" Value="[HC_PREVIOUS_DIR]" After="AppSearch" Condition="NOT INSTALLFOLDER AND HC_PREVIOUS_DIR"/>
+    <Property Id="HC_FOUND_PEERS">
+      <DirectorySearch Id="ProfilePeers" Path="[LocalAppDataFolder]Huchuan" Depth="0">
+        <FileSearch Id="PeersFound" Name="peers.json"/>
+      </DirectorySearch>
+    </Property>
+    <Property Id="HC_FOUND_CONFIG">
+      <DirectorySearch Id="ProfileConfig" Path="[LocalAppDataFolder]Huchuan" Depth="0">
+        <FileSearch Id="ConfigFound" Name="config.json"/>
+      </DirectorySearch>
+    </Property>
+    <Property Id="DesktopChoice" Value="1"/>
+    <Property Id="StartMenuChoice" Value="1"/>
+    <Property Id="INSTALLLEVEL" Value="1"/>
+    <Property Id="HC_EXPLORER" Secure="yes"/>
+    <Property Id="HC_OPTIONS" Secure="yes"/>
+    <Property Id="HC_PROFILE" Value="keep" Secure="yes"/>
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1"/>
+    <SetProperty Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" After="AppSearch" Sequence="ui" Value="启动互传" Condition="NOT Installed"/>
+    <StandardDirectory Id="LocalAppDataFolder">
+        <Directory Id="INSTALLFOLDER" Name="HuchuanApp">
+          <Component Id="Application" Guid="C3A26174-0A3F-465D-BA0D-EC405986415F">
+            <File Id="MainExe" Source="$(var.Stage)\Huchuan.exe"/>
+            <RegistryValue Root="HKCU" Key="Software\Huchuan\Install" Name="Location" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes"/>
+            <RemoveFolder Id="RemoveApplicationFolder" On="uninstall"/>
+          </Component>
+          <Component Id="Startup" Guid="469ECD28-6DCA-47B9-86D2-2F0D78FD389F">
+            <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="Huchuan" Type="string" Value="&quot;[INSTALLFOLDER]Huchuan.exe&quot; --background" KeyPath="yes"/>
+          </Component>
+        </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartShortcut" Guid="BF7BED7A-21E8-40EF-BBCC-D44265F073A4">
+        <Shortcut Id="StartLink" Name="互传" Target="[INSTALLFOLDER]Huchuan.exe" WorkingDirectory="INSTALLFOLDER" Icon="HuchuanIcon" Description="用手机扫码，在局域网内互传文件"/>
+        <RegistryValue Root="HKCU" Key="Software\Huchuan\Install" Name="StartMenu" Type="integer" Value="1" KeyPath="yes"/>
+      </Component>
+    </StandardDirectory>
+    <StandardDirectory Id="DesktopFolder">
+      <Component Id="DesktopShortcut" Guid="8A355A86-5362-405E-A481-848405A2604F">
+        <Shortcut Id="DesktopLink" Name="互传" Target="[INSTALLFOLDER]Huchuan.exe" WorkingDirectory="INSTALLFOLDER" Icon="HuchuanIcon" Description="扫码连接手机，双向收发文件"/>
+        <RegistryValue Root="HKCU" Key="Software\Huchuan\Install" Name="Desktop" Type="integer" Value="1" KeyPath="yes"/>
+      </Component>
+    </StandardDirectory>
+    <Feature Id="Main" Title="互传" Level="1">
+      <ComponentRef Id="Application"/>
+    </Feature>
+    <Feature Id="DesktopFeature" Title="桌面快捷方式" Level="1">
+      <ComponentRef Id="DesktopShortcut"/>
+    </Feature>
+    <Feature Id="StartFeature" Title="开始菜单快捷方式" Level="1">
+      <ComponentRef Id="StartShortcut"/>
+    </Feature>
+    <Feature Id="StartupFeature" Title="登录时启动" Level="2">
+      <ComponentRef Id="Startup"/>
+    </Feature>
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize"/>
+    <CustomAction Id="DetachOwnExplorerMenu" FileRef="MainExe" ExeCommand="--remove-explorer-menu" Execute="immediate" Return="ignore"/>
+    <CustomAction Id="AskUninstallData" FileRef="MainExe" ExeCommand="--uninstall-options" Return="ignore"/>
+    <CustomAction Id="ConfirmProfileReset" FileRef="MainExe" ExeCommand="--confirm-reset" Return="ignore"/>
+    <CustomAction Id="AttachExplorerMenu" FileRef="MainExe" ExeCommand="--install-explorer-menu" Return="ignore"/>
+    <CustomAction Id="DisableExplorerMenu" FileRef="MainExe" ExeCommand="--remove-explorer-menu" Return="ignore"/>
+    <CustomAction Id="LaunchHuchuan" FileRef="MainExe" ExeCommand="--launch" Return="asyncNoWait"/>
+    <InstallExecuteSequence>
+      <Custom Action="AskUninstallData" Before="DetachOwnExplorerMenu" Condition="Installed AND REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND UILevel &gt;= 3"/>
+      <Custom Action="DetachOwnExplorerMenu" Before="RemoveFiles" Condition="Installed AND REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE"/>
+      <Custom Action="ConfirmProfileReset" After="InstallFinalize" Condition="NOT Installed AND HC_OPTIONS AND HC_PROFILE=&quot;reset&quot; AND UILevel=5 AND NOT (REMOVE=&quot;ALL&quot;)"/>
+      <Custom Action="AttachExplorerMenu" After="ConfirmProfileReset" Condition="NOT Installed AND HC_EXPLORER=&quot;1&quot; AND NOT (REMOVE=&quot;ALL&quot;)"/>
+      <Custom Action="DisableExplorerMenu" After="AttachExplorerMenu" Condition="NOT Installed AND HC_OPTIONS AND NOT HC_EXPLORER AND NOT (REMOVE=&quot;ALL&quot;)"/>
+    </InstallExecuteSequence>
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER"/>
+    <WixVariable Id="WixUIDialogBmp" Value=".build\dialog.bmp" />
+    <WixVariable Id="WixUIBannerBmp" Value=".build\banner.bmp" />
+    <UI>
+      <Dialog Id="HuchuanOptionsDlg" Width="370" Height="270" Title="[ProductName] 安装向导">
+        <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="yes" Text="WixUI_Bmp_Banner"/>
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="290" Height="16" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}安装选项"/>
+        <Control Id="Note" Type="Text" X="25" Y="23" Width="294" Height="16" Transparent="yes" Text="选择当前 Windows 用户的快捷方式与启动选项。"/>
+        <Control Id="Line" Type="Line" X="0" Y="44" Width="370" Height="0"/>
+        <Control Id="Desktop" Type="CheckBox" X="25" Y="56" Width="300" Height="16" Property="DesktopChoice" CheckBoxValue="1" Text="创建桌面快捷方式"/>
+        <Control Id="StartMenu" Type="CheckBox" X="25" Y="76" Width="300" Height="16" Property="StartMenuChoice" CheckBoxValue="1" Text="创建开始菜单快捷方式"/>
+        <Control Id="Auto" Type="CheckBox" X="25" Y="96" Width="315" Height="16" Property="HC_STARTUP" CheckBoxValue="1" Text="登录 Windows 时自动启动，最小化到系统托盘"/>
+        <Control Id="Explorer" Type="CheckBox" X="25" Y="116" Width="315" Height="16" Property="HC_EXPLORER" CheckBoxValue="1" Text="添加资源管理器右键菜单「通过互传发送」"/>
+        <Control Id="Sep" Type="Line" X="25" Y="141" Width="320" Height="0"/>
+        <Control Id="ProfileHeading" Type="Text" X="25" Y="150" Width="320" Height="15" Text="{\WixUI_Font_Title}检测到本机已有互传数据" Hidden="yes" ShowCondition="HC_FOUND_CONFIG OR HC_FOUND_PEERS"/>
+        <Control Id="Profile" Type="RadioButtonGroup" X="25" Y="167" Width="320" Height="39" Property="HC_PROFILE" Hidden="yes" ShowCondition="HC_FOUND_CONFIG OR HC_FOUND_PEERS">
+          <RadioButtonGroup Property="HC_PROFILE">
+            <RadioButton Value="keep" X="0" Y="0" Width="310" Height="16" Text="保留原有聊天记录、设备和设置（推荐）"/>
+            <RadioButton Value="reset" X="0" Y="20" Width="310" Height="16" Text="全新安装，清除旧记录和设置（需再次确认）"/>
+          </RadioButtonGroup>
+        </Control>
+        <Control Id="FirstRun" Type="Text" X="25" Y="154" Width="310" Height="42" Text="安装完成后，可以从电脑端扫码配对手机。手机只需浏览器，无需安装应用。可在最后一步选择立即启动。" HideCondition="HC_FOUND_CONFIG OR HC_FOUND_PEERS"/>
+        <Control Id="Safety" Type="Text" X="25" Y="213" Width="320" Height="17" Text="收到的文件、截图和便携版数据不受影响。"/>
+        <Control Id="Bottom" Type="Line" X="0" Y="234" Width="370" Height="0"/>
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="上一步(&amp;B)">
+          <Publish Event="NewDialog" Value="WelcomeDlg"/>
+        </Control>
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="下一步(&amp;N)">
+          <Publish Event="AddLocal" Value="DesktopFeature" Condition="DesktopChoice"/>
+          <Publish Event="Remove" Value="DesktopFeature" Condition="NOT DesktopChoice"/>
+          <Publish Event="AddLocal" Value="StartFeature" Condition="StartMenuChoice"/>
+          <Publish Event="Remove" Value="StartFeature" Condition="NOT StartMenuChoice"/>
+          <Publish Event="AddLocal" Value="StartupFeature" Condition="HC_STARTUP"/>
+          <Publish Event="Remove" Value="StartupFeature" Condition="NOT HC_STARTUP"/>
+          <Publish Property="HC_OPTIONS" Value="1"/>
+          <Publish Event="NewDialog" Value="InstallDirDlg"/>
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="取消">
+          <Publish Event="SpawnDialog" Value="CancelDlg"/>
+        </Control>
+      </Dialog>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="HuchuanOptionsDlg" Condition="NOT Installed" Order="10"/>
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="HuchuanOptionsDlg" Condition="1" Order="10"/>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchHuchuan" Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX=&quot;1&quot; AND NOT Installed AND NOT (REMOVE=&quot;ALL&quot;)" Order="5"/>
+    </UI>
+  </Package>
+</Wix>

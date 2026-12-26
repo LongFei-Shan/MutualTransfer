@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
+    <DefineConstants Condition="'$(PortableMode)' == 'true'">$(DefineConstants);HUCHUAN_PORTABLE</DefineConstants>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>embedded</DebugType>
+    <AssemblyName>Huchuan</AssemblyName>
+    <Product>互传</Product>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <Copyright>Copyright (c) 2026 Huchuan contributors</Copyright>
+    <Version>0.6.1</Version>
+    <PathMap>$(MSBuildProjectDirectory)=/_/Huchuan</PathMap>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <DefaultItemExcludes>$(DefaultItemExcludes);**/Huchuan.Data/**;dist/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="QRCoder" Version="1.10.0" />
+    <EmbeddedResource Include="mobile.html" LogicalName="mobile.html" />
+    <Resource Include="app.ico" />
+    <EmbeddedResource Include="LICENSE" LogicalName="license.Huchuan" />
+    <EmbeddedResource Include="$(NuGetPackageRoot)/qrcoder/1.10.0/LICENSE.txt" LogicalName="license.QRCoder" />
+    <EmbeddedResource Include="$(NuGetPackageRoot)/microsoft.netcore.app.runtime.$(RuntimeIdentifier)/*/LICENSE.TXT" LogicalName="license.dotnet" />
+    <EmbeddedResource Include="$(NuGetPackageRoot)/microsoft.netcore.app.runtime.$(RuntimeIdentifier)/*/THIRD-PARTY-NOTICES.TXT" LogicalName="license.runtime" />
+    <EmbeddedResource Include="$(NuGetPackageRoot)/microsoft.aspnetcore.app.runtime.$(RuntimeIdentifier)/*/THIRD-PARTY-NOTICES.TXT" LogicalName="license.aspnet" />
+    <EmbeddedResource Include="$(NuGetPackageRoot)/microsoft.windowsdesktop.app.runtime.$(RuntimeIdentifier)/*/LICENSE" LogicalName="license.desktop" />
+    <Compile Remove="tests/**/*.cs" />
+  </ItemGroup>
+</Project>

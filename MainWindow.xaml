@@ -1,0 +1,261 @@
+<Window x:Class="Huchuan.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="互传" Icon="app.ico" Width="990" Height="732" MinWidth="745" MinHeight="605" WindowStartupLocation="CenterScreen"
+ FontFamily="Microsoft YaHei UI" FontSize="14" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
+ Background="{DynamicResource Paper}" Foreground="{DynamicResource Ink}" AllowDrop="True" Drop="DropFiles" DragOver="OnDrag">
+ <Window.Resources>
+  <SolidColorBrush x:Key="Paper" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="Side" Color="#F3F6FA"/>
+  <SolidColorBrush x:Key="Ink" Color="#1A2535"/>
+  <SolidColorBrush x:Key="Quiet" Color="#68758B"/>
+  <SolidColorBrush x:Key="Line" Color="#E3E8F0"/>
+  <SolidColorBrush x:Key="Hover" Color="#E8EDF5"/>
+  <SolidColorBrush x:Key="Tint" Color="#DDEEFF"/>
+  <SolidColorBrush x:Key="Blue" Color="#1468D6"/>
+  <SolidColorBrush x:Key="Green" Color="#129964"/>
+  <Style TargetType="Button">
+   <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+   <Setter Property="Background" Value="Transparent"/>
+   <Setter Property="Padding" Value="12,8"/>
+   <Setter Property="BorderThickness" Value="0"/>
+   <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="HorizontalContentAlignment" Value="Center"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border CornerRadius="8" Background="{TemplateBinding Background}" BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}">
+       <Grid>
+        <Border Name="glow" CornerRadius="8"/>
+        <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+       </Grid>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="glow" Property="Background" Value="#17047BDC"/></Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="glow" Property="Background" Value="#290371DC"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".5"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style TargetType="TextBox">
+   <Setter Property="Background" Value="{DynamicResource Paper}"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+   <Setter Property="CaretBrush" Value="{DynamicResource Blue}"/><Setter Property="Padding" Value="6"/>
+   <Setter Property="BorderThickness" Value="0"/><Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+  </Style>
+  <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Background" Value="#146DE8"/><Setter Property="Foreground" Value="White"/>
+   <Setter Property="Padding" Value="21,9"/>
+  </Style>
+  <Style x:Key="Minor" TargetType="TextBlock">
+   <Setter Property="Foreground" Value="{DynamicResource Quiet}"/><Setter Property="FontSize" Value="12"/>
+  </Style>
+  <Style x:Key="Glyph" TargetType="TextBlock">
+   <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/><Setter Property="FontSize" Value="17"/><Setter Property="VerticalAlignment" Value="Center"/>
+   <Setter Property="Margin" Value="0,0,7,0"/>
+  </Style>
+  <Style x:Key="Rule" TargetType="Border"><Setter Property="BorderBrush" Value="{DynamicResource Line}"/><Setter Property="BorderThickness" Value="0,1,0,0"/></Style>
+ </Window.Resources>
+ <Grid Background="{DynamicResource Paper}">
+  <Grid.ColumnDefinitions><ColumnDefinition Width="27*" MinWidth="222" MaxWidth="290"/><ColumnDefinition Width="73*"/></Grid.ColumnDefinitions>
+  <Border Background="{DynamicResource Side}" Style="{StaticResource Rule}" BorderThickness="0,0,1,0">
+   <DockPanel Margin="11,0">
+    <Grid Height="74" DockPanel.Dock="Top" Margin="10,0">
+     <StackPanel Orientation="Horizontal"><Image Source="app.ico" Width="34" Height="34"/><TextBlock Text="互传" FontWeight="Bold" FontSize="20" VerticalAlignment="Center" Margin="10,0"/></StackPanel>
+     <Button Name="Theme" HorizontalAlignment="Right" VerticalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="{DynamicResource Quiet}" Click="ToggleTheme" ToolTip="切换明暗主题"/>
+    </Grid>
+    <Button DockPanel.Dock="Top" Name="Scan" Height="42" Margin="4,0" Foreground="{DynamicResource Blue}" Background="{DynamicResource Paper}" BorderThickness="1" Click="ShowQR">
+     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xED14;"/><TextBlock Text="扫码连接"/></StackPanel>
+    </Button>
+    <TextBlock DockPanel.Dock="Top" Text="我的设备" Style="{StaticResource Minor}" Margin="11,23,0,8"/>
+    <StackPanel DockPanel.Dock="Bottom">
+     <Button Click="Bluetooth" HorizontalContentAlignment="Left" Foreground="{DynamicResource Quiet}" Margin="0,0,0,7"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE702;"/><TextBlock Text="蓝牙互传"/></StackPanel></Button>
+     <Border Style="{StaticResource Rule}" Padding="8,14">
+      <DockPanel>
+       <Border Background="{DynamicResource Paper}" CornerRadius="9" Width="38" Height="38"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="19" Text="&#xE7F4;" Foreground="{DynamicResource Quiet}" VerticalAlignment="Center" HorizontalAlignment="Center"/></Border>
+       <Button DockPanel.Dock="Right" ToolTip="设置" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="{DynamicResource Quiet}" Click="Settings" Content="&#xE713;"/>
+       <StackPanel VerticalAlignment="Center" Margin="10,0,2,0"><TextBlock Text="我的电脑"/><TextBlock Name="PcName" Style="{StaticResource Minor}" TextTrimming="CharacterEllipsis"/></StackPanel>
+      </DockPanel>
+     </Border>
+    </StackPanel>
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+     <StackPanel Name="Peers"/>
+    </ScrollViewer>
+   </DockPanel>
+  </Border>
+  <DockPanel Grid.Column="1">
+   <Border DockPanel.Dock="Top" Style="{StaticResource Rule}" BorderThickness="0,0,0,1" Height="74" Padding="23,0,15,0">
+    <DockPanel>
+     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center" Name="ChatTools">
+      <Button Foreground="{DynamicResource Quiet}" FontSize="13" Click="ToggleMulti" Content="多选" Name="MultiButton"/>
+      <Button Foreground="{DynamicResource Quiet}" Click="ShowHistory" FontSize="13"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE81C;"/><TextBlock Name="HistoryCaption" Text="聊天记录"/></StackPanel></Button>
+      <Button FontFamily="Segoe MDL2 Assets" FontSize="17" ToolTip="设备选项" Click="More" Content="&#xE712;"/>
+     </StackPanel>
+     <StackPanel VerticalAlignment="Center">
+      <TextBlock Name="Heading" FontWeight="Bold" FontSize="17" TextTrimming="CharacterEllipsis"/>
+      <TextBlock Name="Status" Style="{StaticResource Minor}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+     </StackPanel>
+    </DockPanel>
+   </Border>
+   <Border Name="PairBar" DockPanel.Dock="Top" Visibility="Collapsed" Background="{DynamicResource Tint}" Padding="15">
+    <DockPanel>
+     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+      <Button Click="Reject" Content="拒绝" Margin="0,0,6,0"/><Button Click="Accept" Content="允许连接" Style="{StaticResource Primary}"/>
+     </StackPanel>
+     <StackPanel><TextBlock Name="RequestName" TextTrimming="CharacterEllipsis"/><TextBlock Name="RequestCode" Foreground="{DynamicResource Blue}" FontWeight="Bold" Margin="0,3,0,0"/></StackPanel>
+    </DockPanel>
+   </Border>
+   <Border Name="ErrorBar" Background="{DynamicResource Tint}" DockPanel.Dock="Top" Visibility="Collapsed" Padding="14,5">
+    <DockPanel><Button DockPanel.Dock="Right" Content="关闭" Click="HideError"/><TextBlock Name="ErrorText" TextWrapping="Wrap" VerticalAlignment="Center"/></DockPanel>
+   </Border>
+   <Border Name="PendingFiles" DockPanel.Dock="Top" Visibility="Collapsed" Background="{DynamicResource Side}" Padding="13,8">
+    <DockPanel>
+     <Button DockPanel.Dock="Right" Content="取消" Click="ClearPending"/>
+     <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="选择设备" Click="PendingDestination"/>
+     <TextBlock Name="PendingSummary" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="5,0"/>
+    </DockPanel>
+   </Border>
+   <Border Name="Packaging" DockPanel.Dock="Bottom" Visibility="Collapsed" Background="{DynamicResource Side}" Padding="13,6">
+    <DockPanel><Button DockPanel.Dock="Right" Content="取消打包" Click="CancelPackage"/><TextBlock Name="PackageText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/></DockPanel>
+   </Border>
+   <StackPanel DockPanel.Dock="Bottom" Name="Transfers"/>
+   <Grid>
+    <ScrollViewer Name="QrView" VerticalScrollBarVisibility="Auto">
+     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="14,22" MaxWidth="440">
+      <TextBlock Name="ScanTitle" FontWeight="Bold" FontSize="22" HorizontalAlignment="Center"/>
+      <TextBlock Name="ScanSubtitle" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Quiet}" Margin="0,8,0,19"/>
+      <Border Background="White" CornerRadius="14" BorderThickness="1" BorderBrush="{DynamicResource Line}" Padding="5" HorizontalAlignment="Center">
+       <Grid Width="228" Height="228">
+        <Image Name="QR" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+        <TextBlock Name="NoNetwork" Foreground="#506380" FontSize="14" TextAlignment="Center" VerticalAlignment="Center" Margin="12" TextWrapping="Wrap"/>
+       </Grid>
+      </Border>
+      <TextBlock Name="Address" HorizontalAlignment="Center" Margin="0,13,0,2" Style="{StaticResource Minor}"/>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+       <Button Click="CopyLink" Name="CopyButton" Foreground="{DynamicResource Blue}" Content="复制链接"/>
+       <Button Click="RefreshQR" Foreground="{DynamicResource Blue}" Content="刷新二维码"/>
+       <Button Click="Settings" Foreground="{DynamicResource Blue}" Content="切换网卡"/>
+       <Button Click="ToggleDiagnostics" Name="DiagnosticButton" Foreground="{DynamicResource Blue}" Content="连接诊断"/>
+      </StackPanel>
+      <Border Background="{DynamicResource Side}" CornerRadius="10" Margin="0,12,0,0" Padding="18,12">
+       <StackPanel Width="400">
+        <TextBlock Name="ScanAdvice" TextWrapping="Wrap" Foreground="{DynamicResource Quiet}" FontSize="13" LineHeight="22"/>
+        <StackPanel Name="Diagnostics" Visibility="Collapsed">
+         <Border Style="{StaticResource Rule}" Margin="0,10" BorderThickness="0,1,0,0"/>
+         <TextBlock Name="FirewallStatus" FontWeight="SemiBold" TextWrapping="Wrap"/>
+         <TextBlock Name="VisitStatus" Margin="0,5,0,8" FontSize="13" Foreground="{DynamicResource Quiet}" TextWrapping="Wrap"/>
+         <TextBox Name="ProgramPath" IsReadOnly="True" TextWrapping="Wrap" FontSize="12" Background="{DynamicResource Paper}"/>
+         <TextBlock Name="FirewallHelp" Margin="0,8,0,5" FontSize="13" LineHeight="21" TextWrapping="Wrap"/>
+         <WrapPanel>
+          <Button Name="Recheck" Click="RecheckNetwork" Content="重新检测" Style="{StaticResource Primary}" Padding="14,7"/>
+          <Button Click="OpenFirewall" Content="打开防火墙设置" Foreground="{DynamicResource Blue}"/>
+          <Button Click="Bluetooth" Content="蓝牙互传" Foreground="{DynamicResource Blue}"/>
+         </WrapPanel>
+        </StackPanel>
+       </StackPanel>
+      </Border>
+     </StackPanel>
+    </ScrollViewer>
+    <DockPanel Name="Chat" Visibility="Collapsed">
+     <Border DockPanel.Dock="Bottom" Style="{StaticResource Rule}" Name="SelectionBar" Visibility="Collapsed" Padding="10,12">
+      <WrapPanel>
+       <Button Click="SelectVisible" Content="全选本页"/>
+       <TextBlock Name="SelectedCount" VerticalAlignment="Center" Style="{StaticResource Minor}" Margin="5,0,10,0"/>
+       <Button Click="ForwardMany" Name="ForwardButton" Foreground="{DynamicResource Blue}" Content="转发"/>
+       <Button Click="SaveMany" Name="SaveButton" Content="保存文件"/>
+       <Button Click="DeleteMany" Name="DeleteButton" Foreground="#E15152" Content="删除"/>
+       <Button Click="ToggleMulti" Content="取消"/>
+      </WrapPanel>
+     </Border>
+     <Border Name="Composer" DockPanel.Dock="Bottom" Style="{StaticResource Rule}" Padding="15,8,15,14">
+      <StackPanel>
+       <DockPanel>
+        <Button DockPanel.Dock="Right" HorizontalAlignment="Right" ToolTip="打开接收目录" Click="OpenFolder" Foreground="{DynamicResource Quiet}" FontFamily="Segoe MDL2 Assets" FontSize="17" Content="&#xE8DA;"/>
+        <StackPanel Orientation="Horizontal">
+         <Button FontSize="13" Click="ChooseFiles"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE723;"/><TextBlock Text="发文件"/></StackPanel></Button>
+         <Button FontSize="13" Click="ChooseImages"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xEB9F;"/><TextBlock Text="发图片"/></StackPanel></Button>
+         <Button FontSize="13" Click="ChooseDirectory"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8B7;"/><TextBlock Text="发文件夹"/></StackPanel></Button>
+        </StackPanel>
+       </DockPanel>
+       <Grid Margin="4,2,0,3">
+        <TextBox Name="Draft" MaxLength="16000" AcceptsReturn="True" TextWrapping="Wrap" Height="65" VerticalScrollBarVisibility="Auto" PreviewKeyDown="KeyDownDraft" TextChanged="DraftChanged" AllowDrop="False"/>
+        <TextBlock Name="Placeholder" Text="输入文字，或将文件拖到这里…" Margin="9,8" Foreground="{DynamicResource Quiet}" IsHitTestVisible="False"/>
+       </Grid>
+       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <TextBlock Text="Enter 发送，Shift + Enter 换行" VerticalAlignment="Center" Margin="0,0,15,0" Style="{StaticResource Minor}"/>
+        <Button Click="Send" Content="发送" Style="{StaticResource Primary}" MinWidth="90"/>
+       </StackPanel>
+      </StackPanel>
+     </Border>
+     <Border Name="Offline" DockPanel.Dock="Bottom" Padding="12,18" Style="{StaticResource Rule}">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+       <TextBlock Text="设备离线，连接后可继续收发" Style="{StaticResource Minor}" VerticalAlignment="Center" Margin="0,0,18,0"/>
+       <Button Click="ShowQR" Content="扫码重连" Style="{StaticResource Primary}"/>
+      </StackPanel>
+     </Border>
+     <StackPanel Name="SearchBar" DockPanel.Dock="Top" Margin="20,12,20,0">
+      <Border Style="{StaticResource Rule}" BorderThickness="1" CornerRadius="8" Padding="5,2">
+       <DockPanel>
+        <TextBlock Text="查找记录" Margin="7,0" VerticalAlignment="Center" Style="{StaticResource Minor}"/>
+        <Button Content="&#xE711;" FontFamily="Segoe MDL2 Assets" DockPanel.Dock="Right" FontSize="12" ToolTip="清空搜索" Click="ClearSearch"/>
+        <TextBox Name="Search" TextChanged="FilterHistory" MaxLength="100"/>
+       </DockPanel>
+      </Border>
+      <StackPanel Name="Categories" Orientation="Horizontal" Margin="0,9,0,3">
+       <Button Content="全部" Click="FilterByKind"/>
+       <Button Content="图片" Click="FilterByKind"/>
+       <Button Content="文件" Click="FilterByKind"/>
+       <Button Content="文字" Click="FilterByKind"/>
+       <TextBlock Name="ResultCount" VerticalAlignment="Center" Style="{StaticResource Minor}" Margin="14,0,0,0"/>
+      </StackPanel>
+     </StackPanel>
+     <ScrollViewer Name="Scroll" VerticalScrollBarVisibility="Auto" Padding="22,13">
+      <StackPanel Name="Feed"/>
+     </ScrollViewer>
+    </DockPanel>
+    <ScrollViewer Name="Preferences" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+     <StackPanel Margin="32,28" MaxWidth="560">
+      <TextBlock Name="EditionInfo" FontWeight="Bold" FontSize="16" Foreground="{DynamicResource Blue}"/>
+      <TextBlock Text="配置和记录位置" Style="{StaticResource Minor}" Margin="0,8,0,0"/>
+      <DockPanel Margin="0,2,0,20">
+       <Button DockPanel.Dock="Right" Click="OpenData" Content="打开目录" Foreground="{DynamicResource Blue}"/>
+       <TextBlock Name="StoragePath" Foreground="{DynamicResource Quiet}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+      </DockPanel>
+      <TextBlock Text="文件接收位置" FontWeight="Bold" FontSize="16"/>
+      <TextBlock Name="FolderPath" TextWrapping="Wrap" Foreground="{DynamicResource Quiet}" Margin="0,10"/>
+      <StackPanel Orientation="Horizontal">
+       <Button Click="ChooseFolder" Background="{DynamicResource Side}" Content="更改目录" Margin="0,0,8,0"/>
+       <Button Click="OpenFolder" Foreground="{DynamicResource Blue}" Content="打开目录"/>
+      </StackPanel>
+      <TextBlock Text="资源管理器右键菜单" FontWeight="Bold" Margin="0,25,0,8" FontSize="16"/>
+      <TextBlock Text="文件或文件夹右键 → 通过互传发送。Windows 11 可在“显示更多选项”中找到。移动或删除本程序前请先移除菜单。" Foreground="{DynamicResource Quiet}" TextWrapping="Wrap" LineHeight="23"/>
+      <Button Name="ExplorerButton" Click="ToggleExplorer" HorizontalAlignment="Left" Background="{DynamicResource Side}" Margin="0,8,0,0"/>
+      <TextBlock Text="局域网连接" FontWeight="Bold" Margin="0,25,0,10" FontSize="16"/>
+      <CheckBox Name="StrictLan" Foreground="{DynamicResource Ink}" FontSize="14" VerticalContentAlignment="Center" Content="严格局域网模式（推荐）" Click="ToggleStrict"/>
+      <TextBlock Name="NetworkExplanation" TextWrapping="Wrap" Margin="0,8,0,10" Foreground="{DynamicResource Quiet}" LineHeight="22"/>
+      <ComboBox Name="Networks" Padding="10,8"/>
+      <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+       <Button Background="{DynamicResource Side}" Content="刷新列表" Click="ReloadNetworks" Margin="0,0,8,0"/>
+       <Button Style="{StaticResource Primary}" Content="重新连接" Click="Reconnect"/>
+      </StackPanel>
+      <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Quiet}" Margin="0,26,0,12" LineHeight="24" Text="聊天记录与设备备注保存在此电脑。手机只显示本次连接中的消息，重新扫码需要再次确认。&#x0a;&#x0a;最小化后可在系统托盘恢复。关闭窗口会退出互传并中断连接。"/>
+      <Button HorizontalAlignment="Left" Click="Licenses" Foreground="{DynamicResource Blue}" Content="关于互传 · 开源许可"/>
+     </StackPanel>
+    </ScrollViewer>
+    <StackPanel Name="BtView" Visibility="Collapsed" MaxWidth="396" VerticalAlignment="Center" Margin="22">
+     <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="43" HorizontalAlignment="Center" Foreground="{DynamicResource Blue}" Text="&#xE702;"/>
+     <TextBlock Text="使用系统蓝牙收发文件" FontWeight="Bold" FontSize="20" HorizontalAlignment="Center" Margin="0,18,0,20"/>
+     <TextBlock TextWrapping="Wrap" LineHeight="25" Text="先在系统设置中配对手机和电脑。打开蓝牙文件传输向导，选择发送或接收。"/>
+     <TextBlock TextWrapping="Wrap" LineHeight="25" Margin="0,12,0,20" Foreground="{DynamicResource Quiet}" Text="从手机发送时，先让电脑进入等待接收状态，再在手机里选择「分享 → 蓝牙」。蓝牙记录独立于局域网会话。"/>
+     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+      <Button Content="蓝牙设置" Margin="0,0,10,0" Click="PairBluetooth"/>
+      <Button Content="打开蓝牙收发向导" Style="{StaticResource Primary}" Click="LaunchBluetooth"/>
+     </StackPanel>
+    </StackPanel>
+   </Grid>
+  </DockPanel>
+  <Border Name="Toast" Grid.Column="1" Background="{DynamicResource Ink}" CornerRadius="10" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="12,82,12,0" Padding="17,10" Visibility="Collapsed" IsHitTestVisible="False">
+   <TextBlock Name="ToastLabel" Foreground="{DynamicResource Paper}" TextWrapping="Wrap"/>
+  </Border>
+ </Grid>
+</Window>
